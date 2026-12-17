@@ -136,6 +136,7 @@ clhub setup \
 
 ### 3. 按你的场景选择部署指南
 
+- **多 Bot 跨协作（`@cloud-hub`）、云端 Agent 档案分派与定时任务双轨指南**：详见 [docs/multi-bot-orchestration.md](docs/multi-bot-orchestration.md)（模板：[agent-roster.example.md](deploy/orca-templates/agent-roster.example.md)）
 - **Orca 新增 Bot 部署、单 Bot vs 一 Bot 一 Agent 与派活指南**：详见 [docs/orca-bot-deployment.md](docs/orca-bot-deployment.md)
 - **有叠号 vs 无叠号详细用法与对比**：详见 [docs/usage-and-diehao.md](docs/usage-and-diehao.md)
 - **模式 A（自建云端 VPS + Cloudflare Tunnel）**：详见 [docs/deploy-self-hosted-vps.md](docs/deploy-self-hosted-vps.md)
