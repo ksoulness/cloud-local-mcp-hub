@@ -39,6 +39,19 @@
 
 ## 二、从零到跑通：完整操作步骤
 
+### 第 0 步：装完立刻跑 `clhub doctor`（防卡在“不知道下一步做什么”）
+
+无论你是自己安装，还是让另一台电脑上的 AI 助手（Codex / Claude / Antigravity）代装，跑完 `pip install -e .` 后**第一步永远执行**：
+
+```bash
+clhub doctor
+```
+
+`clhub doctor` 会自动扫描配置目录、`127.0.0.1:8788/8789` 端口、Tailscale 登录态与 MagicDNS、Orca CLI 路径和拉取游标，并明确列出：
+- 缺哪几步；
+- 需要确认的 3 个选择题（部署角色、内置 `builtin` 后端 vs 外部 `gembridge`、本地投递方式）；
+- 对应的 `clhub setup` 一键配置命令（终端里直接跑 `clhub setup` 即可进入交互式问答，AI 助手则直接传 `--role / --backend / --delivery-mode` 非交互生成）。
+
 ### 第 1 步：选好你的服务器挂载方式（二选一）
 
 1. **模式 A（自建云端 VPS + Cloudflare Tunnel）**

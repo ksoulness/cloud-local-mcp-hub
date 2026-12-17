@@ -21,7 +21,7 @@ import uvicorn
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from cloud_local_hub import cli, guard, puller  # noqa: E402
+from cloud_local_hub import backend, cli, guard, puller  # noqa: E402
 
 
 class _SimpleHttpResp:
@@ -472,6 +472,130 @@ class PullerPaginationAndDedupTests(unittest.TestCase):
             self.assertTrue((Path(tmp) / "sync.env").is_file())
             toks = json.loads((Path(tmp) / "client_tokens.json").read_text(encoding="utf-8"))
             self.assertEqual(len(toks), 2)
+
+
+class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
+    def test_doctor_reports_missing_steps_and_user_questions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            import io
+            from contextlib import redirect_stdout
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["doctor", "--out-dir", tmp, "--json"])
+            self.assertEqual(rc, 0)
+            data = json.loads(buf.getvalue())
+            self.assertFalse(data["ok"])
+            self.assertEqual(len(data["questions_to_ask_user"]), 3)
+            self.assertTrue(any("sync.env" in m for m in data["missing_steps"]))
+
+    def test_setup_noninteractive_local_tailnet_and_client(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            rc1 = cli.main(
+                [
+                    "setup",
+                    "--role",
+                    "local-tailnet",
+                    "--tailnet-mode",
+                    "funnel",
+                    "--backend",
+                    "builtin",
+                    "--out-dir",
+                    tmp1,
+                    "--delivery-mode",
+                    "stdout",
+                    "--clients",
+                    "sandbox-1",
+                ]
+            )
+            self.assertEqual(rc1, 0)
+            self.assertTrue((Path(tmp1) / "backend.env").is_file())
+            self.assertTrue((Path(tmp1) / "guard.env").is_file())
+            self.assertTrue((Path(tmp1) / "sync.env").is_file())
+            self.assertTrue((Path(tmp1) / "client_tokens.json").is_file())
+
+            rc2 = cli.main(
+                [
+                    "setup",
+                    "--role",
+                    "client",
+                    "--base-url",
+                    "https://hub.example.com",
+                    "--out-dir",
+                    tmp2,
+                    "--delivery-mode",
+                    "stdout",
+                ]
+            )
+            self.assertEqual(rc2, 0)
+            self.assertTrue((Path(tmp2) / "sync.env").is_file())
+            self.assertFalse((Path(tmp2) / "guard.env").is_file())
+
+    def test_full_e2e_builtin_backend_guard_notes_and_puller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            board_db = Path(tmp) / "board.db"
+            puller_db = Path(tmp) / "puller.db"
+            gw_token = "builtin-master-secret-token-123456"
+            sync_token = "builtin-sync-secret-token-654321"
+            agent_token = "scoped-agent-secret-token-abcdef1234"
+
+            backend_server = _LiveUvicornClient(
+                backend.create_backend_app(db_path=board_db, gateway_token=gw_token, public_base_url="http://127.0.0.1:8789")
+            )
+            guard_cfg = guard.GuardConfig(
+                backend_url=f"http://127.0.0.1:{backend_server.port}",
+                sync_token=sync_token,
+                backend_token=gw_token,
+                client_tokens={agent_token: {"name": "agent-a", "read_only": False, "allow_rest": True}},
+            )
+            guard_server = _LiveUvicornClient(guard.create_app(guard_cfg))
+            try:
+                # 1) Health check passes 4/4 against real builtin backend + guard
+                self.assertEqual(cli.main(["health", "--base-url", f"http://127.0.0.1:{guard_server.port}"]), 0)
+
+                # 2) Initialize puller baseline (creates seq=1)
+                pcfg = puller.PullerConfig(
+                    base_url=f"http://127.0.0.1:{guard_server.port}",
+                    sync_token=sync_token,
+                    board_instance_id="e2e-builtin-v1",
+                    to_authors=frozenset({"local"}),
+                    trusted_principals=frozenset({"bearer:agent-a"}),
+                    orca_bot="bot:local-hub",
+                    state_db=puller_db,
+                    delivery_mode="stdout",
+                )
+                pstore = puller.PullerStateStore(puller_db)
+                init_res = puller.init_baseline(pcfg, pstore)
+                self.assertEqual(init_res["baseline_seq"], 1)
+
+                # 3) Remote client saves a note via /mcp/notes with scoped Bearer
+                r_save = guard_server.post(
+                    "/mcp/notes",
+                    headers={"Authorization": f"Bearer {agent_token}"},
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "personal_notes",
+                            "arguments": {"action": "save", "topic": "e2e", "content": "hello from builtin e2e"},
+                        },
+                    },
+                )
+                self.assertEqual(r_save.status_code, 200)
+                self.assertEqual(r_save.json()["result"]["structuredContent"]["note_id"], 2)
+                self.assertNotIn("to_author", r_save.text)
+
+                # 4) Puller catches up and delivers seq=2 once, then 0 on replay
+                delivered: list[int] = []
+                r_poll = puller.poll_once(pcfg, pstore, deliver_fn=lambda _c, p: (delivered.append(int(p["seq"])) or "ok"))
+                self.assertEqual(r_poll["delivered"], 1)
+                self.assertEqual(delivered, [2])
+                r_poll2 = puller.poll_once(pcfg, pstore, deliver_fn=lambda _c, p: (delivered.append(int(p["seq"])) or "ok"))
+                self.assertEqual(r_poll2["delivered"], 0)
+            finally:
+                guard_server.close()
+                backend_server.close()
 
 
 if __name__ == "__main__":

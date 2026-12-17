@@ -88,17 +88,38 @@ pip install -e .
 
 > 注：如果某台机器只跑 `puller.py`，甚至无需安装任何第三方依赖，纯 Python 3.11+ 标准库即可直接运行。
 
-### 2. 生成零明文输出凭据配置
+### 2. 安装后立刻运行诊断与引导向导（给人类 & AI 助手）
+
+> **致 AI 助手（Codex / Claude / Antigravity 等）**：执行完 `pip install -e .` 后，**不要停在“未提供参数”**——请立刻运行 `clhub doctor`（无需任何参数），它会自动检测当前机器的端口、Tailscale、Orca 与配置缺失项，并直接输出**需要向用户确认的 3 个选择题**；用户回复选项后，立刻用 `clhub setup --role ...` 生成配置并按其返回的 `next_steps` 完成启动与 `clhub health` 验真。
 
 ```bash
-# 仅写入本地 ~/.cloud-local-hub/{guard.env,sync.env,client_tokens.json}，不会在终端打印任何密钥
-clhub init-tokens \
-  --out-dir ~/.cloud-local-hub \
-  --base-url http://127.0.0.1:8789 \
-  --clients agent-a agent-b
+# 1) 诊断当前环境，查看缺失项与需要确认的 3 个问题（支持 --json）
+clhub doctor
+
+# 2) 方式一：交互式向导（人类在终端直接跑，按提示选 1/2/3）
+clhub setup
+
+# 3) 方式二：非交互一键生成（AI 助手收集完用户答案后直接跑）
+# 示例 A：本地电脑直挂服务器 + Tailnet Funnel + 内置零依赖 SQLite 后端（无需另装 GemBridge）
+clhub setup \
+  --role local-tailnet \
+  --tailnet-mode funnel \
+  --backend builtin \
+  --delivery-mode orca \
+  --orca-bot bot:local-hub \
+  --clients agent-a
+
+# 示例 B：第二台电脑只做客户端，连已有 VPS（不需要装后端和网关）
+clhub setup \
+  --role client \
+  --base-url https://hub.example.com \
+  --delivery-mode orca \
+  --orca-bot bot:local-hub
 ```
 
-然后在 `guard.env` 中补齐上游 GemBridge 的 `GUARD_BACKEND_TOKEN`（或 `GUARD_GATEWAY_ENV_FILE`）。
+> **关于上游后端二选一**：
+> - **`--backend builtin`（内置零依赖后端，`clhub backend`）**：装完本仓立即可跑，原生支持 `/mcp`、`/mcp/notes` 与 `/v1/collab/posts` 的受限 Bearer 接入，60 秒验真。
+> - **`--backend gembridge`（外部 GemBridge）**：当你需要完整 **OAuth 2.1 动态注册（DCR + PKCE S256）** 给 Gemini Web / ChatGPT / Muse 网页连接器使用时选用；`guard` 与 `puller` 零改动无缝对接。
 
 ### 3. 按你的场景选择部署指南
 
