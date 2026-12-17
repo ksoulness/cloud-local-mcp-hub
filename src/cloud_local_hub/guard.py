@@ -27,6 +27,8 @@ and JSON-RPC operations to loopback upstream (`127.0.0.1:8788`):
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hmac
 import http.client
@@ -41,7 +43,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 ALLOWED_MCP_METHODS = frozenset(
@@ -145,6 +147,8 @@ ALLOWED_COLLAB_POST_FIELDS = frozenset(
     }
 )
 MAX_BODY_BYTES = 256 * 1024  # 256 KiB hard cap for MCP / collab requests
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024  # 4 MiB hard cap for non-streaming upstream responses
+_FORWARD_EXECUTOR = ThreadPoolExecutor(max_workers=24, thread_name_prefix="clhub-guard")
 HOP_BY_HOP_HEADERS = frozenset(
     {
         "connection",
@@ -250,7 +254,7 @@ class GuardConfig:
         sync_token: str | None = None,
         backend_token: str | None = None,
         client_tokens: dict[str, dict[str, Any]] | None = None,
-        timeout_sec: float = 30.0,
+        timeout_sec: float = 10.0,
     ) -> None:
         self.backend_url = (backend_url or os.environ.get("GUARD_BACKEND_URL") or "http://127.0.0.1:8788").rstrip("/")
         parsed = urlsplit(self.backend_url)
@@ -618,11 +622,203 @@ def _sync_forward_request(
     try:
         conn.request(method, path_with_query, body=body if body else None, headers=headers)
         resp = conn.getresponse()
-        resp_body = resp.read()
         resp_headers = [(k, v) for k, v in resp.getheaders() if k.lower() not in HOP_BY_HOP_HEADERS]
+        ctype = (resp.getheader("content-type") or "").lower()
+        if method.upper() == "GET" and "text/event-stream" in ctype:
+            resp_body = b""
+        else:
+            resp_body = resp.read(MAX_RESPONSE_BYTES)
         return resp.status, resp_headers, resp_body
     finally:
         conn.close()
+
+
+async def _read_chunked_async(
+    reader: asyncio.StreamReader,
+    request: Request,
+    idle_poll_sec: float = 5.0,
+) -> AsyncIterator[bytes]:
+    while True:
+        size_line = b""
+        while not size_line:
+            if await request.is_disconnected():
+                return
+            try:
+                size_line = await asyncio.wait_for(reader.readline(), timeout=idle_poll_sec)
+            except asyncio.TimeoutError:
+                continue
+            if not size_line:
+                return
+        raw_size = size_line.split(b";", 1)[0].strip()
+        if not raw_size:
+            continue
+        try:
+            chunk_size = int(raw_size, 16)
+        except ValueError:
+            return
+        if chunk_size <= 0:
+            return
+        remaining = chunk_size
+        while remaining > 0:
+            if await request.is_disconnected():
+                return
+            try:
+                chunk = await asyncio.wait_for(reader.read(min(remaining, 8192)), timeout=idle_poll_sec)
+            except asyncio.TimeoutError:
+                continue
+            if not chunk:
+                return
+            remaining -= len(chunk)
+            yield chunk
+        try:
+            await asyncio.wait_for(reader.readexactly(2), timeout=idle_poll_sec)
+        except Exception:
+            return
+
+
+async def _forward_sse_stream(
+    cfg: GuardConfig,
+    request: Request,
+    *,
+    override_path: str | None = None,
+    override_query: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+    notes_mode: bool = False,
+) -> Response:
+    """Forward GET /mcp SSE streams asynchronously using zero worker threads."""
+    path_part = override_path if override_path is not None else request.url.path
+    query_part = override_query if override_query is not None else request.url.query
+    path_with_query = path_part + (f"?{query_part}" if query_part else "")
+
+    fwd_headers: dict[str, str] = {}
+    for k, v in request.headers.items():
+        lk = k.lower()
+        if lk in HOP_BY_HOP_HEADERS or lk in ("x-sync-token", "x-gembridge-client", "accept-encoding"):
+            continue
+        fwd_headers[k] = v
+    fwd_headers["Accept-Encoding"] = "identity"
+    fwd_headers["Connection"] = "close"
+    if not any(k.lower() == "host" for k in fwd_headers):
+        fwd_headers["Host"] = f"{cfg.backend_host}:{cfg.backend_port}"
+    if extra_headers:
+        for ek, ev in extra_headers.items():
+            for existing in list(fwd_headers.keys()):
+                if existing.lower() == ek.lower():
+                    del fwd_headers[existing]
+            fwd_headers[ek] = ev
+
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(cfg.backend_host, cfg.backend_port),
+            timeout=cfg.timeout_sec,
+        )
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"upstream_unreachable: {exc.__class__.__name__}"}, status_code=502)
+
+    close_in_finally = True
+    try:
+        req_lines = [f"GET {path_with_query} HTTP/1.1"]
+        for k, v in fwd_headers.items():
+            safe_k = str(k).replace("\r", "").replace("\n", "")
+            safe_v = str(v).replace("\r", "").replace("\n", "")
+            req_lines.append(f"{safe_k}: {safe_v}")
+        req_lines.append("")
+        req_lines.append("")
+        writer.write("\r\n".join(req_lines).encode("latin-1"))
+        await asyncio.wait_for(writer.drain(), timeout=cfg.timeout_sec)
+
+        header_block = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=cfg.timeout_sec)
+        header_lines = header_block[:-4].decode("latin-1", errors="replace").split("\r\n")
+        if not header_lines:
+            return JSONResponse({"ok": False, "error": "upstream_empty_response"}, status_code=502)
+        status_parts = header_lines[0].split(" ", 2)
+        status_code = int(status_parts[1]) if len(status_parts) >= 2 and status_parts[1].isdigit() else 502
+
+        resp_headers: list[tuple[str, str]] = []
+        ctype = ""
+        is_chunked = False
+        content_length: int | None = None
+        for line in header_lines[1:]:
+            if ":" not in line:
+                continue
+            k, v = line.split(":", 1)
+            k = k.strip()
+            v = v.strip()
+            lk = k.lower()
+            if lk == "content-type":
+                ctype = v.lower()
+            elif lk == "transfer-encoding" and "chunked" in v.lower():
+                is_chunked = True
+            elif lk == "content-length" and v.isdigit():
+                content_length = int(v)
+            if lk in HOP_BY_HOP_HEADERS or lk in ("date", "server"):
+                continue
+            if notes_mode and lk == "www-authenticate" and '/oauth-protected-resource/mcp"' in v:
+                v = v.replace('/oauth-protected-resource/mcp"', '/oauth-protected-resource/mcp/notes"')
+            resp_headers.append((k, v))
+
+        if "text/event-stream" not in ctype:
+            if is_chunked:
+                chunks: list[bytes] = []
+                total = 0
+                async for part in _read_chunked_async(reader, request, idle_poll_sec=5.0):
+                    chunks.append(part)
+                    total += len(part)
+                    if total >= MAX_RESPONSE_BYTES:
+                        break
+                body = b"".join(chunks)
+            elif content_length is not None:
+                body = await asyncio.wait_for(
+                    reader.readexactly(min(content_length, MAX_RESPONSE_BYTES)),
+                    timeout=cfg.timeout_sec,
+                )
+            else:
+                body = await asyncio.wait_for(reader.read(MAX_RESPONSE_BYTES), timeout=cfg.timeout_sec)
+            resp = Response(content=body, status_code=status_code)
+            for k, v in resp_headers:
+                resp.headers.append(k, v)
+            return resp
+
+        close_in_finally = False
+
+        async def _sse_gen() -> AsyncIterator[bytes]:
+            try:
+                if is_chunked:
+                    async for part in _read_chunked_async(reader, request, idle_poll_sec=5.0):
+                        yield part
+                else:
+                    while True:
+                        if await request.is_disconnected():
+                            return
+                        try:
+                            chunk = await asyncio.wait_for(reader.read(4096), timeout=5.0)
+                        except asyncio.TimeoutError:
+                            continue
+                        if not chunk:
+                            return
+                        yield chunk
+            except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
+                return
+            finally:
+                try:
+                    writer.close()
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+
+        stream_resp = StreamingResponse(_sse_gen(), status_code=status_code)
+        for k, v in resp_headers:
+            stream_resp.headers.append(k, v)
+        return stream_resp
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": f"upstream_stream_error: {exc.__class__.__name__}"}, status_code=502)
+    finally:
+        if close_in_finally:
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except Exception:
+                pass
 
 
 async def _forward(
@@ -665,8 +861,10 @@ async def _forward(
                 fwd_headers[ek] = ev
 
     body = override_body if override_body is not None else await request.body()
+    loop = asyncio.get_running_loop()
     try:
-        status, resp_headers, resp_body = await asyncio.to_thread(
+        status, resp_headers, resp_body = await loop.run_in_executor(
+            _FORWARD_EXECUTOR,
             _sync_forward_request,
             cfg,
             request.method,
@@ -724,6 +922,33 @@ def create_app(cfg: GuardConfig | None = None) -> Starlette:
         if path == "/ui" or path.startswith("/ui/") or path.startswith("/_local/"):
             return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
 
+        # 0) Lightweight public health probe (no sensitive info)
+        if path == "/healthz":
+            if method not in ("GET", "HEAD"):
+                return JSONResponse({"ok": False, "error": "method_not_allowed"}, status_code=405)
+            loop = asyncio.get_running_loop()
+
+            def _probe_upstream() -> bool:
+                conn = http.client.HTTPConnection(config.backend_host, config.backend_port, timeout=2.0)
+                try:
+                    conn.request(
+                        "GET",
+                        "/.well-known/oauth-protected-resource",
+                        headers={"Host": f"{config.backend_host}:{config.backend_port}"},
+                    )
+                    r = conn.getresponse()
+                    r.read(4096)
+                    return r.status == 200
+                except Exception:
+                    return False
+                finally:
+                    conn.close()
+
+            up_ok = await loop.run_in_executor(_FORWARD_EXECUTOR, _probe_upstream)
+            if up_ok:
+                return JSONResponse({"ok": True, "service": "cloud-local-mcp-guard", "upstream": "ok"}, status_code=200)
+            return JSONResponse({"ok": False, "service": "cloud-local-mcp-guard", "upstream": "down"}, status_code=503)
+
         # 1) OAuth 2.1 discovery & authorization endpoints
         if path.startswith("/.well-known/") or path.startswith("/oauth/"):
             if method not in ("GET", "POST", "OPTIONS"):
@@ -774,7 +999,15 @@ def create_app(cfg: GuardConfig | None = None) -> Starlette:
                     "X-GemBridge-Client": str(matched_client["name"]),
                 }
 
-            if method in ("GET", "DELETE"):
+            if method == "GET":
+                return await _forward_sse_stream(
+                    config,
+                    request,
+                    override_path=up_mcp_path,
+                    extra_headers=extra_hdrs,
+                    notes_mode=notes_mode,
+                )
+            if method == "DELETE":
                 return await _forward(
                     config,
                     request,

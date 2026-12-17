@@ -230,6 +230,7 @@ def _probe_status(url: str, timeout: float = 10.0) -> int:
 def _cmd_health(args: argparse.Namespace) -> int:
     base = args.base_url.rstrip("/")
     checks = {
+        "healthz_200": (_probe_status(f"{base}/healthz", args.timeout), 200),
         "oauth_discovery_200": (_probe_status(f"{base}/.well-known/oauth-protected-resource", args.timeout), 200),
         "ui_blocked_404": (_probe_status(f"{base}/ui", args.timeout), 404),
         "files_blocked_403": (_probe_status(f"{base}/v1/files/read", args.timeout), 403),

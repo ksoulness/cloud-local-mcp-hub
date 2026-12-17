@@ -94,6 +94,9 @@ class PullerConfig:
     delivery_cmd: str = ""
     orca_bin: str = ""
     orca_bot_routes: dict[str, str] | None = None
+    allow_empty_to_principals: frozenset[str] = frozenset()
+    alert_bot: str = ""
+    alert_threshold: int = 3
     page_limit: int = 200
     timeout_sec: float = 20.0
     max_pages_per_run: int = 50
@@ -131,6 +134,12 @@ def load_puller_config(env_file: Path | None = None) -> PullerConfig:
     trusted_principals = _split_csv(get("CLHUB_TRUSTED_PRINCIPALS", ""))
     orca_bot = get("CLHUB_ORCA_BOT", "bot:local-hub")
     orca_bot_routes = _parse_bot_routes(get("CLHUB_ORCA_BOT_ROUTES", ""))
+    allow_empty_to_principals = _split_csv(get("CLHUB_ALLOW_EMPTY_TO_PRINCIPALS", ""))
+    alert_bot = get("CLHUB_ALERT_BOT", "")
+    try:
+        alert_threshold = max(1, int(get("CLHUB_ALERT_THRESHOLD", "3") or "3"))
+    except ValueError:
+        alert_threshold = 3
     delivery_mode = get("CLHUB_DELIVERY_MODE", "orca").lower() or "orca"
     delivery_cmd = get("CLHUB_DELIVERY_CMD", "")
     orca_bin = get("CLHUB_ORCA_BIN", "")
@@ -148,6 +157,9 @@ def load_puller_config(env_file: Path | None = None) -> PullerConfig:
         delivery_cmd=delivery_cmd,
         orca_bin=orca_bin,
         orca_bot_routes=orca_bot_routes,
+        allow_empty_to_principals=allow_empty_to_principals,
+        alert_bot=alert_bot,
+        alert_threshold=alert_threshold,
     )
 
 
@@ -191,6 +203,17 @@ class PullerStateStore:
                     delivery_id TEXT NOT NULL DEFAULT '',
                     updated_at REAL NOT NULL,
                     PRIMARY KEY (board_instance_id, seq)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS health_state (
+                    board_instance_id TEXT PRIMARY KEY,
+                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                    alert_active INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT NOT NULL DEFAULT '',
+                    updated_at REAL NOT NULL
                 )
                 """
             )
@@ -260,6 +283,60 @@ class PullerStateStore:
                     time.time(),
                 ),
             )
+
+    def record_poll_success(self, board_instance_id: str) -> bool:
+        """Reset failure counter on success; return True if recovering from an active alert."""
+        with self._session() as conn:
+            row = conn.execute(
+                "SELECT alert_active FROM health_state WHERE board_instance_id = ?",
+                (board_instance_id,),
+            ).fetchone()
+            was_alert = bool(row and int(row[0]) > 0)
+            conn.execute(
+                """
+                INSERT INTO health_state(board_instance_id, consecutive_failures, alert_active, last_error, updated_at)
+                VALUES (?, 0, 0, '', ?)
+                ON CONFLICT(board_instance_id) DO UPDATE SET
+                    consecutive_failures = 0,
+                    alert_active = 0,
+                    last_error = '',
+                    updated_at = excluded.updated_at
+                """,
+                (board_instance_id, time.time()),
+            )
+            return was_alert
+
+    def record_poll_failure(
+        self,
+        board_instance_id: str,
+        error_msg: str,
+        *,
+        threshold: int = 3,
+    ) -> tuple[bool, int]:
+        """Increment failure counter; return `(should_send_alert, consecutive_failures)`."""
+        with self._session() as conn:
+            row = conn.execute(
+                "SELECT consecutive_failures, alert_active FROM health_state WHERE board_instance_id = ?",
+                (board_instance_id,),
+            ).fetchone()
+            prev_fails = int(row[0]) if row else 0
+            alert_active = int(row[1]) if row else 0
+            new_fails = prev_fails + 1
+            should_alert = new_fails >= max(1, int(threshold)) and alert_active == 0
+            new_alert_active = 1 if (alert_active or should_alert) else 0
+            conn.execute(
+                """
+                INSERT INTO health_state(board_instance_id, consecutive_failures, alert_active, last_error, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(board_instance_id) DO UPDATE SET
+                    consecutive_failures = excluded.consecutive_failures,
+                    alert_active = excluded.alert_active,
+                    last_error = excluded.last_error,
+                    updated_at = excluded.updated_at
+                """,
+                (board_instance_id, new_fails, new_alert_active, str(error_msg)[:300], time.time()),
+            )
+            return should_alert, new_fails
 
 
 def _http_json(
@@ -490,7 +567,8 @@ def poll_once(
             to_author = str(post.get("to_author") or "").strip().lower()
             thread_id = str(post.get("thread_id") or "").strip()
 
-            if not to_author or to_author not in cfg.to_authors:
+            # Strict identity check first: principal_id MUST be in explicit trusted list.
+            if not cfg.trusted_principals or principal_id not in cfg.trusted_principals:
                 store.mark_post(
                     board_instance_id=cfg.board_instance_id,
                     seq=seq,
@@ -503,7 +581,10 @@ def poll_once(
                 ignored += 1
                 continue
 
-            if not cfg.trusted_principals or principal_id not in cfg.trusted_principals:
+            # Destination check: deliver when to_author targets local, OR when to_author is empty
+            # and this trusted principal is explicitly listed in allow_empty_to_principals.
+            allow_empty_to = (not to_author) and (principal_id in cfg.allow_empty_to_principals)
+            if not allow_empty_to and (not to_author or to_author not in cfg.to_authors):
                 store.mark_post(
                     board_instance_id=cfg.board_instance_id,
                     seq=seq,
@@ -551,6 +632,84 @@ def poll_once(
         "skipped_dup": skipped_dup,
         "cursor": cur,
     }
+
+
+def default_send_alert(cfg: PullerConfig, consecutive_failures: int, error_msg: str) -> str:
+    if not cfg.alert_bot:
+        return "alert_disabled"
+    subject = f"[Alert] {cfg.board_instance_id} pull failed {consecutive_failures}x"
+    body = (
+        f"cloud-local-mcp-hub puller failed {consecutive_failures} consecutive polls to {cfg.base_url}.\n"
+        f"- board_instance_id: {cfg.board_instance_id}\n"
+        f"- last_error: {str(error_msg)[:240]}\n"
+        f"(Deduplicated until next successful poll.)"
+    )
+    cmd = [
+        _resolve_orca_bin(cfg),
+        "orchestration",
+        "send",
+        "--to",
+        cfg.alert_bot,
+        "--type",
+        "question",
+        "--subject",
+        subject,
+        "--body",
+        body,
+    ]
+    run_kwargs: dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "timeout": 20,
+        "check": False,
+    }
+    if os.name == "nt":
+        run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    res = subprocess.run(cmd, **run_kwargs)
+    if res.returncode != 0:
+        raise RuntimeError(f"orca alert send failed ({res.returncode}): {(res.stderr or res.stdout).strip()}")
+    return "alert_sent"
+
+
+def run_poll_cycle(
+    cfg: PullerConfig,
+    store: PullerStateStore,
+    *,
+    poll_fn: Callable[[PullerConfig, PullerStateStore], dict[str, Any]] = poll_once,
+    alert_fn: Callable[[PullerConfig, int, str], str] = default_send_alert,
+    alert_threshold: int | None = None,
+) -> dict[str, Any]:
+    """Run one poll cycle with consecutive-failure deduplicated alerting and auto-reset."""
+    threshold = alert_threshold if alert_threshold is not None else cfg.alert_threshold
+    try:
+        res = poll_fn(cfg, store)
+        recovered = store.record_poll_success(cfg.board_instance_id)
+        out = dict(res)
+        out["recovered_from_alert"] = recovered
+        return out
+    except Exception as exc:
+        err_text = f"{exc.__class__.__name__}: {exc}"
+        should_alert, fails = store.record_poll_failure(
+            cfg.board_instance_id,
+            err_text,
+            threshold=threshold,
+        )
+        alerted = False
+        alert_err = ""
+        if should_alert:
+            try:
+                status = alert_fn(cfg, fails, err_text)
+                alerted = status != "alert_disabled"
+            except Exception as aexc:
+                alert_err = f"{aexc.__class__.__name__}: {aexc}"
+        return {
+            "ok": False,
+            "error": err_text,
+            "consecutive_failures": fails,
+            "alerted": alerted,
+            "alert_error": alert_err,
+        }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -608,12 +767,11 @@ def main(argv: list[str] | None = None) -> int:
 
         _log_daemon(f"[puller] started board={cfg.board_instance_id} interval={max(5.0, float(args.interval))}s")
         while True:
-            try:
-                res = poll_once(cfg, store)
-                if res["delivered"] > 0:
-                    _log_daemon(json.dumps(res, ensure_ascii=False))
-            except Exception as exc:
-                _log_daemon(f"[puller] error: {exc}", is_err=True)
+            res = run_poll_cycle(cfg, store)
+            if not res.get("ok"):
+                _log_daemon(f"[puller] error (fails={res.get('consecutive_failures')}): {res.get('error')}", is_err=True)
+            elif res.get("delivered", 0) > 0 or res.get("recovered_from_alert"):
+                _log_daemon(json.dumps(res, ensure_ascii=False))
             time.sleep(max(5.0, float(args.interval)))
 
     parser.print_help()

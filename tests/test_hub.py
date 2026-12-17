@@ -197,6 +197,24 @@ class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
                     return
                 self._send_json(200, {"jsonrpc": "2.0", "id": 1, "result": {"ok": True}})
                 return
+            if self.command == "GET" and "stream=1" in parsed.query:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                try:
+                    msg = b": connected\n\n"
+                    self.wfile.write(f"{len(msg):x}\r\n".encode("ascii") + msg + b"\r\n")
+                    self.wfile.flush()
+                    # Hold stream open briefly (simulating long-lived SSE) until client disconnects
+                    for _ in range(25):
+                        time.sleep(0.1)
+                        hb = b": ping\n\n"
+                        self.wfile.write(f"{len(hb):x}\r\n".encode("ascii") + hb + b"\r\n")
+                        self.wfile.flush()
+                except Exception:
+                    return
+                return
             self._send_json(200, {"ok": True})
             return
         if parsed.path == "/v1/collab/posts":
@@ -386,6 +404,33 @@ class GuardSecurityTests(unittest.TestCase):
     def test_cli_health_check_against_live_guard(self) -> None:
         rc = cli.main(["health", "--base-url", f"http://127.0.0.1:{self.client.port}"])
         self.assertEqual(rc, 0)
+
+    def test_concurrent_sse_streams_do_not_block_healthz_or_oauth(self) -> None:
+        conns: list[http.client.HTTPConnection] = []
+        try:
+            for _ in range(8):
+                c = http.client.HTTPConnection("127.0.0.1", self.client.port, timeout=3.0)
+                c.request("GET", "/mcp?stream=1", headers={"Accept": "text/event-stream"})
+                r = c.getresponse()
+                self.assertEqual(r.status, 200)
+                first_chunk = r.read(13)
+                self.assertIn(b"connected", first_chunk)
+                conns.append(c)
+
+            t0 = time.monotonic()
+            r_hz = self.client.get("/healthz")
+            r_oa = self.client.get("/.well-known/oauth-protected-resource")
+            elapsed = time.monotonic() - t0
+            self.assertEqual(r_hz.status_code, 200)
+            self.assertEqual(r_hz.json()["upstream"], "ok")
+            self.assertEqual(r_oa.status_code, 200)
+            self.assertLess(elapsed, 2.0)
+        finally:
+            for c in conns:
+                try:
+                    c.close()
+                except Exception:
+                    pass
 
 
 class PullerPaginationAndDedupTests(unittest.TestCase):
@@ -631,6 +676,78 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
             finally:
                 guard_server.close()
                 backend_server.close()
+
+    def test_allow_empty_to_principals_strict_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "s.db"
+            store = puller.PullerStateStore(db)
+            store.set_cursor("b1", 1)
+            cfg = puller.PullerConfig(
+                base_url="http://127.0.0.1:8789",
+                sync_token="tok",
+                board_instance_id="b1",
+                to_authors=frozenset({"local"}),
+                trusted_principals=frozenset({"oauth:fam_trusted"}),
+                allow_empty_to_principals=frozenset({"oauth:fam_trusted"}),
+                orca_bot="bot:local-hub",
+                state_db=db,
+                delivery_mode="stdout",
+            )
+            posts = [
+                {"seq": 2, "principal_id": "oauth:fam_trusted", "author": "gem", "to_author": "", "thread_id": "t1", "kind": "finding", "body": "empty to from trusted"},
+                {"seq": 3, "principal_id": "oauth:fam_untrusted", "author": "evil", "to_author": "", "thread_id": "t2", "kind": "finding", "body": "forged empty to"},
+                {"seq": 4, "principal_id": "oauth:fam_trusted", "author": "gem", "to_author": "muse", "thread_id": "t3", "kind": "finding", "body": "addressed to someone else"},
+            ]
+            delivered: list[int] = []
+            res = puller.poll_once(
+                cfg,
+                store,
+                fetch_fn=lambda _c, _s: {"posts": posts, "next_since_seq": 4, "has_more": False},
+                deliver_fn=lambda _c, p: (delivered.append(int(p["seq"])) or "ok"),
+            )
+            self.assertEqual(res["delivered"], 1)
+            self.assertEqual(delivered, [2])
+
+    def test_poll_cycle_failure_alert_dedup_and_recovery_reset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "s.db"
+            store = puller.PullerStateStore(db)
+            cfg = puller.PullerConfig(
+                base_url="http://127.0.0.1:8789",
+                sync_token="tok",
+                board_instance_id="b1",
+                to_authors=frozenset({"local"}),
+                trusted_principals=frozenset({"oauth:fam_a"}),
+                orca_bot="bot:local-hub",
+                state_db=db,
+                alert_bot="bot:ops",
+                alert_threshold=3,
+            )
+            alerts: list[int] = []
+
+            def failing_poll(_c: Any, _s: Any) -> dict[str, Any]:
+                raise TimeoutError("read timed out")
+
+            def ok_poll(_c: Any, _s: Any) -> dict[str, Any]:
+                return {"ok": True, "delivered": 0}
+
+            def fake_alert(_c: Any, fails: int, _err: str) -> str:
+                alerts.append(fails)
+                return "alert_sent"
+
+            # Fails 1 & 2 -> no alert; fail 3 -> 1 alert; fail 4 -> deduplicated
+            for _ in range(4):
+                puller.run_poll_cycle(cfg, store, poll_fn=failing_poll, alert_fn=fake_alert)
+            self.assertEqual(alerts, [3])
+
+            # Recovery clears alert_active
+            rec = puller.run_poll_cycle(cfg, store, poll_fn=ok_poll, alert_fn=fake_alert)
+            self.assertTrue(rec["recovered_from_alert"])
+
+            # Another 3 consecutive failures re-arms and fires once
+            for _ in range(3):
+                puller.run_poll_cycle(cfg, store, poll_fn=failing_poll, alert_fn=fake_alert)
+            self.assertEqual(alerts, [3, 3])
 
 
 if __name__ == "__main__":
