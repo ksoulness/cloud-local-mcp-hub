@@ -524,12 +524,47 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
                     "--out-dir",
                     tmp2,
                     "--delivery-mode",
-                    "stdout",
+                    "orca",
+                    "--bot-topology",
+                    "per-agent",
+                    "--clients",
+                    "muse",
+                    "dot",
                 ]
             )
             self.assertEqual(rc2, 0)
             self.assertTrue((Path(tmp2) / "sync.env").is_file())
             self.assertFalse((Path(tmp2) / "guard.env").is_file())
+            sync_txt = (Path(tmp2) / "sync.env").read_text(encoding="utf-8")
+            self.assertIn("CLHUB_ORCA_BOT_ROUTES=muse=bot:muse-hub,dot=bot:dot-hub", sync_txt)
+
+    def test_per_agent_bot_routing_and_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = puller.PullerConfig(
+                base_url="http://127.0.0.1:8789",
+                sync_token="tok",
+                board_instance_id="b1",
+                to_authors=frozenset({"local"}),
+                trusted_principals=frozenset({"oauth:fam_muse", "bearer:xiaodou", "oauth:fam_other"}),
+                orca_bot="bot:cloud-hub",
+                state_db=Path(tmp) / "s.db",
+                orca_bot_routes={
+                    "oauth:fam_muse": "bot:muse-hub",
+                    "xiaodou": "bot:xiaodou-hub",
+                },
+            )
+            self.assertEqual(
+                cfg.resolve_target_bot({"principal_id": "oauth:fam_muse", "author": "muse"}),
+                "bot:muse-hub",
+            )
+            self.assertEqual(
+                cfg.resolve_target_bot({"principal_id": "bearer:xiaodou", "author": "xd"}),
+                "bot:xiaodou-hub",
+            )
+            self.assertEqual(
+                cfg.resolve_target_bot({"principal_id": "oauth:fam_other", "author": "other"}),
+                "bot:cloud-hub",
+            )
 
     def test_full_e2e_builtin_backend_guard_notes_and_puller(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

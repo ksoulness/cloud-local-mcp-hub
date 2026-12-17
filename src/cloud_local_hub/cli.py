@@ -85,6 +85,7 @@ def _provision_configs(
     clients: list[str],
     delivery_mode: str,
     orca_bot: str,
+    orca_bot_routes: str = "",
     delivery_cmd: str,
     allow_tailnet_bind: bool,
     force: bool,
@@ -167,6 +168,10 @@ def _provision_configs(
         f"CLHUB_DELIVERY_MODE={delivery_mode}",
         f"CLHUB_ORCA_BOT={orca_bot}",
     ]
+    if orca_bot_routes:
+        sync_lines.append(f"CLHUB_ORCA_BOT_ROUTES={orca_bot_routes}")
+    else:
+        sync_lines.append("# Optional one-bot-per-agent routing: CLHUB_ORCA_BOT_ROUTES=muse=bot:muse-hub,dot=bot:dot-hub")
     if delivery_cmd:
         sync_lines.append(f"CLHUB_DELIVERY_CMD={delivery_cmd}")
     orca_bin = _detect_orca()
@@ -294,11 +299,11 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         },
         {
             "id": "delivery",
-            "question": "3) 本地收到云端消息后投递到哪里？",
+            "question": "3) 本地收到云端消息后如何投递到 Orca（以及采用哪种 Bot 模式）？",
             "options": [
-                f"orca（当前检测：{'已找到 ' + orca_bin if orca_bin else '未在 PATH 找到，可在 sync.env 配 CLHUB_ORCA_BIN'}）",
-                "command：喂给自定义本机脚本",
-                "stdout：直接输出 JSON 方便调试",
+                f"orca 单总枢纽 Bot（推荐，一个 Bot 管全部 Agent；当前检测：{'已找到 ' + orca_bin if orca_bin else '未在 PATH 找到'}）",
+                "orca 一 Bot 一 Agent（通过 CLHUB_ORCA_BOT_ROUTES 按云端来源自动分流到各自独立 Bot）",
+                "command（喂给自定义本机脚本）或 stdout（直接输出 JSON 调试）",
             ],
         },
     ]
@@ -432,10 +437,21 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         base_url = (raw_url or default_url).rstrip("/")
         delivery_mode = _prompt_choice("4) 本地收单投递方式", ["orca", "command", "stdout"], "orca")
         orca_bot = args.orca_bot
+        orca_bot_routes = args.orca_bot_routes
         delivery_cmd = args.delivery_cmd
         if delivery_mode == "orca":
-            raw_bot = input(f"   目标 Orca Bot 名称 (默认 {orca_bot}): ").strip()
+            topo = _prompt_choice(
+                "   Orca Bot 拓扑 (single-hub=单Bot管全部Agent, per-agent=一Bot一Agent按来源自动分流)",
+                ["single-hub", "per-agent"],
+                "single-hub",
+            )
+            raw_bot = input(f"   默认/兜底 Orca Bot 名称 (默认 {orca_bot}): ").strip()
             orca_bot = raw_bot or orca_bot
+            if topo == "per-agent":
+                raw_routes = input(
+                    "   每 Agent 映射表 (如 muse=bot:muse-hub,dot=bot:dot-hub,xiaodou=bot:xiaodou-hub): "
+                ).strip()
+                orca_bot_routes = raw_routes
         elif delivery_mode == "command":
             delivery_cmd = input("   自定义接收脚本命令 (例如 python handler.py): ").strip()
         raw_clients = input("5) 需要签发的受限 Bearer 客户端名，逗号分隔 (默认 agent-a): ").strip()
@@ -452,6 +468,9 @@ def _cmd_setup(args: argparse.Namespace) -> int:
             base_url = "https://hub.example.com"
         delivery_mode = args.delivery_mode
         orca_bot = args.orca_bot
+        orca_bot_routes = args.orca_bot_routes
+        if args.bot_topology == "per-agent" and not orca_bot_routes:
+            orca_bot_routes = ",".join(f"{c.strip()}=bot:{c.strip()}-hub" for c in args.clients if c.strip())
         delivery_cmd = args.delivery_cmd
         clients = list(args.clients)
 
@@ -474,6 +493,7 @@ def _cmd_setup(args: argparse.Namespace) -> int:
             clients=clients,
             delivery_mode=delivery_mode,
             orca_bot=orca_bot,
+            orca_bot_routes=orca_bot_routes,
             delivery_cmd=delivery_cmd,
             allow_tailnet_bind=allow_tailnet,
             force=args.force,
@@ -527,7 +547,9 @@ def main(argv: list[str] | None = None) -> int:
     p_setup.add_argument("--backend-url", default="http://127.0.0.1:8788", help="Loopback upstream backend URL")
     p_setup.add_argument("--board-id", default="cloud-local-hub-v1", help="Unique board instance ID")
     p_setup.add_argument("--delivery-mode", choices=["orca", "command", "stdout"], default="orca", help="Local delivery mode")
-    p_setup.add_argument("--orca-bot", default="bot:local-hub", help="Target Orca bot name when delivery-mode=orca")
+    p_setup.add_argument("--bot-topology", choices=["single-hub", "per-agent"], default="single-hub", help="Orca bot topology: one hub bot vs one bot per cloud agent")
+    p_setup.add_argument("--orca-bot", default="bot:local-hub", help="Default/fallback Orca bot name when delivery-mode=orca")
+    p_setup.add_argument("--orca-bot-routes", default="", help="Optional per-agent routes, e.g. muse=bot:muse-hub,dot=bot:dot-hub")
     p_setup.add_argument("--delivery-cmd", default="", help="Custom handler command when delivery-mode=command")
     p_setup.add_argument("--clients", nargs="*", default=["agent-a"], help="Scoped Bearer client names to provision")
     p_setup.add_argument("--force", action="store_true", help="Overwrite existing config files")

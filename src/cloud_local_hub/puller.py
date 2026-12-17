@@ -66,6 +66,21 @@ def _split_csv(raw: str) -> frozenset[str]:
     return frozenset(tok.strip().lower() for tok in raw.split(",") if tok.strip())
 
 
+def _parse_bot_routes(raw: str) -> dict[str, str]:
+    """Parse comma-separated `key=bot:name` pairs for per-agent Orca routing."""
+    routes: dict[str, str] = {}
+    for entry in raw.split(","):
+        item = entry.strip()
+        if not item or "=" not in item:
+            continue
+        k, v = item.split("=", 1)
+        key = k.strip().lower()
+        val = v.strip()
+        if key and val:
+            routes[key] = val
+    return routes
+
+
 @dataclass(frozen=True)
 class PullerConfig:
     base_url: str
@@ -78,10 +93,27 @@ class PullerConfig:
     delivery_mode: str = "orca"
     delivery_cmd: str = ""
     orca_bin: str = ""
+    orca_bot_routes: dict[str, str] | None = None
     page_limit: int = 200
     timeout_sec: float = 20.0
     max_pages_per_run: int = 50
     max_preview_chars: int = 300
+
+    def resolve_target_bot(self, post: dict[str, Any]) -> str:
+        """Resolve Orca target bot (supports both single-hub and one-bot-per-agent modes)."""
+        routes = self.orca_bot_routes or {}
+        if not routes:
+            return self.orca_bot
+        principal = str(post.get("principal_id") or "").strip().lower()
+        author = str(post.get("author") or "").strip().lower()
+        for key in (principal, author):
+            if key and key in routes:
+                return routes[key]
+        if principal.startswith("bearer:"):
+            short_name = principal.split(":", 1)[1].strip()
+            if short_name in routes:
+                return routes[short_name]
+        return self.orca_bot
 
 
 def load_puller_config(env_file: Path | None = None) -> PullerConfig:
@@ -98,6 +130,7 @@ def load_puller_config(env_file: Path | None = None) -> PullerConfig:
     to_authors = _split_csv(get("CLHUB_TO_AUTHORS", "local,win,hub"))
     trusted_principals = _split_csv(get("CLHUB_TRUSTED_PRINCIPALS", ""))
     orca_bot = get("CLHUB_ORCA_BOT", "bot:local-hub")
+    orca_bot_routes = _parse_bot_routes(get("CLHUB_ORCA_BOT_ROUTES", ""))
     delivery_mode = get("CLHUB_DELIVERY_MODE", "orca").lower() or "orca"
     delivery_cmd = get("CLHUB_DELIVERY_CMD", "")
     orca_bin = get("CLHUB_ORCA_BIN", "")
@@ -114,6 +147,7 @@ def load_puller_config(env_file: Path | None = None) -> PullerConfig:
         delivery_mode=delivery_mode,
         delivery_cmd=delivery_cmd,
         orca_bin=orca_bin,
+        orca_bot_routes=orca_bot_routes,
     )
 
 
@@ -337,7 +371,8 @@ def default_deliver(cfg: PullerConfig, post: dict[str, Any]) -> str:
             raise RuntimeError(f"delivery command failed ({res.returncode}): {(res.stderr or res.stdout).strip()}")
         return (res.stdout.strip().splitlines() or [f"cmd:{env['seq']}"])[0]
 
-    # Default: Orca orchestration delivery
+    # Default: Orca orchestration delivery (supports single-hub or per-agent bot routing)
+    target_bot = cfg.resolve_target_bot(post)
     subject = f"[Inbound #{env['seq']}] from={env['author'] or env['principal_id']}"
     body = (
         f"New verified inbound message (principal_id allowlisted; metadata + short preview only):\n"
@@ -357,7 +392,7 @@ def default_deliver(cfg: PullerConfig, post: dict[str, Any]) -> str:
         "orchestration",
         "send",
         "--to",
-        cfg.orca_bot,
+        target_bot,
         "--type",
         "question",
         "--subject",

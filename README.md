@@ -19,13 +19,26 @@
 
 ---
 
-## 是否依赖叠号 App？
+## 是否依赖叠号 App？推荐装吗？装与不装的区别
 
-**不依赖。** 本仓库是 100% 独立的双向 MCP + REST 互通枢纽：
-- **不装叠号即可完整双向跑通**：云端 AI 通过 OAuth 2.1 MCP、`/mcp/notes` 或受限 REST 主动写消息，本地 `puller.py`（纯标准库）30 秒内自动拉取并投递给本地 Orca Bot / 自定义脚本 / 命令行；本地办完执行 `--reply` 写回回执供云端 AI 读取。
-- **叠号仅作为可选本地增强（推荐 v0.9.1+）**：只有当你希望“不开网页也能在本地终端主动点名提问第三方网页端 AI”时，才可额外搭配叠号（或直接用网页端 / 官方 API）。叠号 v0.9.1+ 已支持纯原文透传（去模板前缀）、`sideChatTitle` 旁聊隔离路由以及原生 Gemini 接入。即使搭配，叠号也**永久本地独占、绝不挂入云端 Hub、绝不允许云端来信自动触发叠号出站**。
+**结论：完全不依赖叠号 App；但如果你高频使用多家网页版云端 AI，推荐按需搭配（本地独占）。**
 
-> 完整从零操作步骤、日常指令、三种本地投递模式（Orca / 自定义脚本 / stdout）与叠号关系详解，请直接看：[docs/usage-and-diehao.md](docs/usage-and-diehao.md)。
+| 方案组合 | 你能获得的效果 | 适合人群 |
+| :--- | :--- | :--- |
+| **不装叠号（仅本仓库）** | ✅ 云端 AI 主动写结果到本地（30 秒自动拉回 Orca/脚本）；✅ 本地 `--reply` 写回执/定向留单给云端 AI 读；✅ 多台电脑 Tailnet 互通；⚠️ 想主动唤醒网页 AI 需切回网页/App 或用官方 API | 追求极简零依赖、以异步回传/定时盯梢或自有设备互联为主 |
+| **装叠号 v0.9.1+（本仓库 + 本地独占）** | 在上述全部能力基础上，✅ 本地一个 Orca 窗口直接点名提问（`Dot：` / `Muse：` / `Hark：` / `Gemini：`）；✅ 一键多 AI / `全体：` 并发对比；✅ `sideChatTitle` 直达 Muse 旁聊不污染主聊；✅ 纯原文透传去模板前缀 | 同时重度使用多家网页版 AI，想要“主动点名 + 异步回传”完整体验 |
+
+> 安全红线：即使安装叠号，也**永久本地独占、绝不挂入云端 Hub、绝不允许云端来信自动触发叠号出站**。  
+> 详细对比与两套用法步骤见：[docs/usage-and-diehao.md](docs/usage-and-diehao.md)。
+
+---
+
+## Orca Bot 两种部署模式（按需二选一，单个 `puller.py` 原生支持）
+
+- **模式 1 · 单 Bot 总枢纽（默认推荐）**：在 Orca 新建 1 个总枢纽 Bot（模板：[single-hub-bot/SOUL.md](deploy/orca-templates/single-hub-bot/SOUL.md)），用前缀（`Dot：` / `Muse+Dot：` / `全体：`）或 `--to-author` 统一调度单个或全部云端 Agent，最适合多 AI 并发对比与统一收件。
+- **模式 2 · 一 Bot 一 Agent（专职强隔离）**：为每个重点云端 AI 新建独立 Bot（模板：[per-agent-bots/SOUL.agent.template.md](deploy/orca-templates/per-agent-bots/SOUL.agent.template.md)），在 `sync.env` 加一行 `CLHUB_ORCA_BOT_ROUTES=muse=bot:muse-hub,dot=bot:dot-hub,...`（或 `clhub setup --bot-topology per-agent`），**依然只需 1 个 `puller.py` 进程**即可按云端来源自动分流到各自专属 Bot（也支持“重点 AI 独立 Bot + 其余归总枢纽”的混合模式）。
+
+> 完整 Orca 建 Bot 步骤、单点/全体派活示范与配置模板见：[docs/orca-bot-deployment.md](docs/orca-bot-deployment.md)。
 
 ---
 
@@ -123,6 +136,8 @@ clhub setup \
 
 ### 3. 按你的场景选择部署指南
 
+- **Orca 新增 Bot 部署、单 Bot vs 一 Bot 一 Agent 与派活指南**：详见 [docs/orca-bot-deployment.md](docs/orca-bot-deployment.md)
+- **有叠号 vs 无叠号详细用法与对比**：详见 [docs/usage-and-diehao.md](docs/usage-and-diehao.md)
 - **模式 A（自建云端 VPS + Cloudflare Tunnel）**：详见 [docs/deploy-self-hosted-vps.md](docs/deploy-self-hosted-vps.md)
 - **模式 B（本地电脑直挂服务器 + Tailnet 互联）**：详见 [docs/deploy-local-tailnet.md](docs/deploy-local-tailnet.md)
 - **云端 AI 客户端接入（OAuth 2.1 / `/mcp/notes` / 受限 Bearer REST）**：详见 [docs/client-onboarding.md](docs/client-onboarding.md)
