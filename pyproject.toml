@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloud-local-mcp-hub"
+version = "1.0.0"
+description = "Default-deny bidirectional MCP & REST hub bridging cloud AI agents and local workstations (VPS + Cloudflare Tunnel or Local PC + Tailnet)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "starlette>=0.37",
+    "uvicorn>=0.30",
+]
+
+[project.scripts]
+clhub = "cloud_local_hub.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

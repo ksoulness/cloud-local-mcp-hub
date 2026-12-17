@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Local secrets & runtime state (never commit)
+*.env
+!*.env.example
+client_tokens.json
+!client_tokens.example.json
+*.db
+*.db-shm
+*.db-wal
+*.log
+.cloud-local-hub/

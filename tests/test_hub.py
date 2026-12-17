@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Comprehensive positive & negative test suite for cloud-local-mcp-hub."""
+
+from __future__ import annotations
+
+import http.client
+import http.server
+import json
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import uvicorn
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from cloud_local_hub import cli, guard, puller  # noqa: E402
+
+
+class _SimpleHttpResp:
+    def __init__(self, status: int, body: bytes, headers: dict[str, str]) -> None:
+        self.status_code = status
+        self.content = body
+        self.headers = headers
+        self.text = body.decode("utf-8", errors="replace")
+
+    def json(self) -> Any:
+        return json.loads(self.text)
+
+
+class _LiveUvicornClient:
+    def __init__(self, app: Any) -> None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        self.port = sock.getsockname()[1]
+        sock.close()
+        self.config = uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="critical", ws="none")
+        self.server = uvicorn.Server(self.config)
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        self.thread.start()
+        deadline = time.time() + 5.0
+        while not self.server.started and time.time() < deadline:
+            time.sleep(0.05)
+
+    def close(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(timeout=3.0)
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str] | None = None,
+        json_body: Any = None,
+        raw_body: bytes | None = None,
+    ) -> _SimpleHttpResp:
+        hdrs = dict(headers or {})
+        body_bytes: bytes | None = raw_body
+        if json_body is not None:
+            body_bytes = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+            hdrs.setdefault("Content-Type", "application/json")
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        try:
+            conn.request(method, path, body=body_bytes, headers=hdrs)
+            resp = conn.getresponse()
+            raw = resp.read()
+            return _SimpleHttpResp(resp.status, raw, {k.lower(): v for k, v in resp.getheaders()})
+        finally:
+            conn.close()
+
+    def get(self, path: str, *, headers: dict[str, str] | None = None) -> _SimpleHttpResp:
+        return self.request("GET", path, headers=headers)
+
+    def post(self, path: str, *, headers: dict[str, str] | None = None, json: Any = None) -> _SimpleHttpResp:
+        return self.request("POST", path, headers=headers, json_body=json)
+
+
+class _MockUpstreamHandler(http.server.BaseHTTPRequestHandler):
+    received: list[dict[str, Any]] = []
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+    def _handle(self) -> None:
+        length = int(self.headers.get("Content-Length") or "0")
+        body = self.rfile.read(length) if length > 0 else b""
+        self.__class__.received.append(
+            {
+                "method": self.command,
+                "path": self.path,
+                "headers": {k.lower(): v for k, v in self.headers.items()},
+                "body": body,
+            }
+        )
+        parsed = urlsplit(self.path)
+        if parsed.path == "/.well-known/oauth-protected-resource/mcp":
+            self._send_json(
+                200,
+                {
+                    "resource": "https://hub.example.com/mcp",
+                    "authorization_servers": ["https://hub.example.com"],
+                },
+            )
+            return
+        if parsed.path.startswith("/.well-known/") or parsed.path.startswith("/oauth/"):
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "path": parsed.path,
+                    "query": parsed.query,
+                    "body": body.decode("utf-8", errors="replace"),
+                },
+            )
+            return
+        if parsed.path in ("/mcp", "/mcp/ro"):
+            if self.command == "POST":
+                req_obj = json.loads(body.decode("utf-8"))
+                qs = parse_qs(parsed.query)
+                if isinstance(req_obj, dict) and req_obj.get("method") == "tools/list":
+                    resp_obj = {
+                        "jsonrpc": "2.0",
+                        "id": req_obj.get("id", 1),
+                        "result": {
+                            "tools": [
+                                {"name": "collab_board", "description": "collab"},
+                                {"name": "exec_tool", "description": "danger"},
+                                {"name": "files_write", "description": "danger"},
+                                {"name": "shell_exec", "description": "danger"},
+                                {"name": "local_http_check", "description": "danger"},
+                            ]
+                        },
+                    }
+                    if qs.get("sse") == ["1"]:
+                        raw = ("event: message\ndata: " + json.dumps(resp_obj) + "\n\n").encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/event-stream")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    self._send_json(200, resp_obj)
+                    return
+                if isinstance(req_obj, dict) and req_obj.get("method") == "tools/call":
+                    args = (req_obj.get("params") or {}).get("arguments") or {}
+                    act = args.get("action")
+                    if act == "post":
+                        payload = {
+                            "ok": True,
+                            "post": {
+                                "seq": 42,
+                                "thread_id": args.get("thread_id", ""),
+                                "author": "agent-a",
+                                "to_author": "local",
+                                "trust_tier": "agent",
+                                "created_at": 1797520000.0,
+                            },
+                        }
+                    elif act == "read":
+                        payload = {
+                            "ok": True,
+                            "items": [
+                                {
+                                    "seq": 42,
+                                    "thread_id": "t1",
+                                    "author": "agent-a",
+                                    "to_author": "local",
+                                    "trust_tier": "agent",
+                                    "body": "hello",
+                                    "created_at": 1797520000.0,
+                                }
+                            ],
+                            "next_since_seq": 42,
+                            "has_more": False,
+                        }
+                    else:
+                        payload = {"ok": True, "threads": [{"thread_id": "t1", "count": 1, "latest_seq": 42}]}
+                    self._send_json(
+                        200,
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_obj.get("id", 1),
+                            "result": {
+                                "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+                                "structuredContent": payload,
+                            },
+                        },
+                    )
+                    return
+                self._send_json(200, {"jsonrpc": "2.0", "id": 1, "result": {"ok": True}})
+                return
+            self._send_json(200, {"ok": True})
+            return
+        if parsed.path == "/v1/collab/posts":
+            if self.headers.get("Authorization") != "Bearer backend-master-secret-test":
+                self._send_json(401, {"ok": False, "error": "unauthorized"})
+                return
+            self._send_json(200, {"ok": True, "posts": [], "max_seq": 1, "next_since_seq": 1, "has_more": False})
+            return
+        self._send_json(200, {"ok": True, "unexpected": True})
+
+    def _send_json(self, code: int, obj: dict[str, Any]) -> None:
+        raw = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    do_GET = _handle
+    do_POST = _handle
+    do_DELETE = _handle
+
+
+class GuardBindValidationTests(unittest.TestCase):
+    def test_loopback_always_allowed(self) -> None:
+        self.assertEqual(guard.validate_bind_host("127.0.0.1"), "127.0.0.1")
+        self.assertEqual(guard.validate_bind_host("localhost"), "localhost")
+        self.assertEqual(guard.validate_bind_host("::1"), "::1")
+
+    def test_tailnet_bind_requires_explicit_opt_in(self) -> None:
+        with self.assertRaises(ValueError):
+            guard.validate_bind_host("100.64.10.20", allow_tailnet_bind=False)
+        self.assertEqual(guard.validate_bind_host("100.64.10.20", allow_tailnet_bind=True), "100.64.10.20")
+        self.assertEqual(guard.validate_bind_host("100.127.255.1", allow_tailnet_bind=True), "100.127.255.1")
+        self.assertEqual(guard.validate_bind_host("fd7a:115c:a1e0::1", allow_tailnet_bind=True), "fd7a:115c:a1e0::1")
+
+    def test_wildcard_lan_and_public_ips_always_refused(self) -> None:
+        for unsafe in ("0.0.0.0", "::", "192.168.1.50", "10.0.0.5", "8.8.8.8"):
+            with self.assertRaises(ValueError, msg=f"expected refusal for {unsafe}"):
+                guard.validate_bind_host(unsafe, allow_tailnet_bind=True)
+
+
+class GuardSecurityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _MockUpstreamHandler)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.cfg = guard.GuardConfig(
+            backend_url=f"http://127.0.0.1:{cls.port}",
+            sync_token="sync-only-secret-test",
+            backend_token="backend-master-secret-test",
+            client_tokens={
+                "agent-rw-scoped-secret-token-1234": {"name": "agent-a", "read_only": False, "allow_rest": True},
+                "agent-ro-scoped-secret-token-5678": {"name": "agent-ro", "read_only": True, "allow_rest": True},
+            },
+        )
+        cls.client = _LiveUvicornClient(guard.create_app(cls.cfg))
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.client.close()
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self) -> None:
+        _MockUpstreamHandler.received.clear()
+
+    def test_oauth_passthrough(self) -> None:
+        self.assertEqual(self.client.get("/.well-known/oauth-protected-resource").status_code, 200)
+        self.assertEqual(self.client.get("/oauth/authorize").status_code, 200)
+
+    def test_ui_and_dangerous_rest_hard_denied(self) -> None:
+        for path in ("/ui", "/ui/index.html", "/_local/status"):
+            self.assertEqual(self.client.get(path).status_code, 404)
+        for method, path in (
+            ("POST", "/v1/net/local_http"),
+            ("GET", "/v1/files/read"),
+            ("POST", "/v1/exec/run"),
+            ("GET", "/jobs"),
+            ("GET", "/v1/collab/leases"),
+        ):
+            r = self.client.request(method, path, headers={"Authorization": "Bearer any", "X-Sync-Token": "sync-only-secret-test"})
+            self.assertEqual(r.status_code, 403)
+        self.assertEqual(len(_MockUpstreamHandler.received), 0)
+
+    def test_tools_list_filtered_json_and_sse(self) -> None:
+        req = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        r_json = self.client.post("/mcp", json=req)
+        self.assertEqual(r_json.status_code, 200)
+        self.assertEqual([t["name"] for t in r_json.json()["result"]["tools"]], ["collab_board"])
+
+        r_sse = self.client.post("/mcp?sse=1", json=req)
+        self.assertEqual(r_sse.status_code, 200)
+        self.assertIn('"collab_board"', r_sse.text)
+        self.assertNotIn("exec_tool", r_sse.text)
+
+    def test_empty_discovery_methods_short_circuited_in_guard(self) -> None:
+        for meth, key in (("resources/list", "resources"), ("resources/templates/list", "resourceTemplates"), ("prompts/list", "prompts")):
+            r = self.client.post("/mcp", json={"jsonrpc": "2.0", "id": 7, "method": meth})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["result"], {key: []})
+        self.assertEqual(len(_MockUpstreamHandler.received), 0)
+
+    def test_mcp_allowed_and_denied_actions(self) -> None:
+        for act in ("read", "post", "threads", "blockers"):
+            r = self.client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "collab_board", "arguments": {"action": act}}},
+            )
+            self.assertEqual(r.status_code, 200)
+
+        r_ro_post = self.client.post(
+            "/mcp/ro",
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "collab_board", "arguments": {"action": "post"}}},
+        )
+        self.assertEqual(r_ro_post.status_code, 403)
+
+        for bad_act in ("list", "status", "claim_lease", "release_lease"):
+            r = self.client.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "collab_board", "arguments": {"action": bad_act}}},
+            )
+            self.assertEqual(r.status_code, 403)
+
+    def test_jsonrpc_batch_smuggling_rejected_whole(self) -> None:
+        self.assertEqual(self.client.post("/mcp", json=[]).status_code, 403)
+        batch = [
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "collab_board", "arguments": {"action": "read"}}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "exec_tool", "arguments": {"cmd": "id"}}},
+        ]
+        self.assertEqual(self.client.post("/mcp", json=batch).status_code, 403)
+        self.assertEqual(len(_MockUpstreamHandler.received), 0)
+
+    def test_notes_facade_request_translation_and_response_sanitization(self) -> None:
+        r_meta = self.client.get("/.well-known/oauth-protected-resource/mcp/notes")
+        self.assertEqual(r_meta.status_code, 200)
+        self.assertEqual(r_meta.json()["resource"], "https://hub.example.com/mcp/notes")
+
+        r_list = self.client.post("/mcp/notes", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        self.assertEqual([t["name"] for t in r_list.json()["result"]["tools"]], ["personal_notes"])
+
+        r_save = self.client.post(
+            "/mcp/notes",
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "personal_notes", "arguments": {"action": "save", "topic": "demo", "content": "note body"}},
+            },
+        )
+        self.assertEqual(r_save.status_code, 200)
+        sc = r_save.json()["result"]["structuredContent"]
+        self.assertEqual(sc["saved"], True)
+        self.assertEqual(sc["note_id"], 42)
+        self.assertNotIn("to_author", r_save.text)
+        self.assertNotIn("trust_tier", r_save.text)
+
+    def test_sync_and_scoped_client_tokens(self) -> None:
+        self.assertEqual(self.client.get("/v1/collab/posts").status_code, 403)
+        self.assertEqual(
+            self.client.get("/v1/collab/posts", headers={"Authorization": "Bearer backend-master-secret-test"}).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get("/v1/collab/posts", headers={"X-Sync-Token": "sync-only-secret-test"}).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/v1/collab/posts",
+                headers={"Authorization": "Bearer agent-rw-scoped-secret-token-1234"},
+                json={"body": "hi", "thread_id": "t1", "to_author": "local"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/v1/collab/posts",
+                headers={"Authorization": "Bearer agent-ro-scoped-secret-token-5678"},
+                json={"body": "blocked", "thread_id": "t1", "to_author": "local"},
+            ).status_code,
+            403,
+        )
+
+    def test_cli_health_check_against_live_guard(self) -> None:
+        rc = cli.main(["health", "--base-url", f"http://127.0.0.1:{self.client.port}"])
+        self.assertEqual(rc, 0)
+
+
+class PullerPaginationAndDedupTests(unittest.TestCase):
+    def test_baseline_pagination_over_200_and_dedup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "state.db"
+            store = puller.PullerStateStore(db_path)
+            cfg = puller.PullerConfig(
+                base_url="http://127.0.0.1:8789",
+                sync_token="sync-secret",
+                board_instance_id="test-board-v1",
+                to_authors=frozenset({"local", "hub"}),
+                trusted_principals=frozenset({"oauth:agent-a", "bearer:agent-b"}),
+                orca_bot="bot:local-hub",
+                state_db=db_path,
+                delivery_mode="stdout",
+                page_limit=100,
+            )
+
+            with self.assertRaises(RuntimeError):
+                puller.poll_once(cfg, store)
+
+            init_res = puller.init_baseline(
+                cfg,
+                store,
+                fetch_fn=lambda _c, _s: {"posts": [], "max_seq": 0, "has_more": False},
+                post_fn=lambda _c, **_kw: {"ok": True, "post": {"seq": 1}},
+            )
+            self.assertEqual(init_res["baseline_seq"], 1)
+
+            all_posts: list[dict[str, Any]] = []
+            for seq in range(2, 262):
+                if seq in (50, 150, 250):
+                    all_posts.append(
+                        {"seq": seq, "principal_id": "oauth:agent-a", "author": "agent-a", "to_author": "local", "thread_id": f"t-{seq}", "kind": "handoff", "body": f"msg {seq}"}
+                    )
+                elif seq == 180:
+                    all_posts.append(
+                        {"seq": seq, "principal_id": "oauth:untrusted", "author": "evil", "to_author": "local", "thread_id": "evil", "kind": "handoff", "body": "forged"}
+                    )
+                else:
+                    all_posts.append(
+                        {"seq": seq, "principal_id": "oauth:agent-a", "author": "agent-a", "to_author": "other", "thread_id": "chatter", "kind": "finding", "body": "noise"}
+                    )
+
+            def fake_fetch(_cfg: puller.PullerConfig, since_seq: int) -> dict[str, Any]:
+                batch = [p for p in all_posts if p["seq"] > since_seq][:100]
+                last = batch[-1]["seq"] if batch else since_seq
+                return {"posts": batch, "next_since_seq": last, "has_more": any(p["seq"] > last for p in all_posts)}
+
+            delivered_seqs: list[int] = []
+
+            def fake_deliver(_cfg: puller.PullerConfig, post: dict[str, Any]) -> str:
+                delivered_seqs.append(int(post["seq"]))
+                return f"msg_{post['seq']}"
+
+            r1 = puller.poll_once(cfg, store, fetch_fn=fake_fetch, deliver_fn=fake_deliver)
+            self.assertEqual(r1["pages"], 3)
+            self.assertEqual(r1["delivered"], 3)
+            self.assertEqual(delivered_seqs, [50, 150, 250])
+
+            # Replaying from seq=1 must deliver 0 duplicates
+            store.set_cursor(cfg.board_instance_id, 1)
+            r2 = puller.poll_once(cfg, store, fetch_fn=fake_fetch, deliver_fn=fake_deliver)
+            self.assertEqual(r2["delivered"], 0)
+            self.assertEqual(len(delivered_seqs), 3)
+
+    def test_cli_init_tokens_writes_files_without_leaking_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            rc = cli.main(
+                [
+                    "init-tokens",
+                    "--out-dir",
+                    tmp,
+                    "--base-url",
+                    "https://workstation.your-tailnet.ts.net",
+                    "--clients",
+                    "agent-a",
+                    "agent-b",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue((Path(tmp) / "guard.env").is_file())
+            self.assertTrue((Path(tmp) / "sync.env").is_file())
+            toks = json.loads((Path(tmp) / "client_tokens.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(toks), 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

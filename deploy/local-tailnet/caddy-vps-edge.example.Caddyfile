@@ -1,0 +1,12 @@
+# Optional Mode 2B: Lightweight public edge VPS terminating HTTPS with automatic Let's Encrypt
+# and forwarding over Tailscale WireGuard directly to your local PC's guard port (100.x.y.z:8789).
+# Use this when you want your own custom domain (hub.example.com) while keeping the server & SQLite DB on your local PC.
+
+hub.example.com {
+    encode zstd gzip
+    reverse_proxy http://100.64.0.10:8789 {
+        flush_interval -1
+        header_up Host {host}
+        header_up X-Forwarded-Proto https
+    }
+}

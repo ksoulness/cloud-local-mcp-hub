@@ -1,0 +1,12 @@
+{
+  "REPLACE_WITH_AGENT_A_SCOPED_TOKEN_MIN_16_CHARS": {
+    "name": "agent-a",
+    "read_only": false,
+    "allow_rest": true
+  },
+  "REPLACE_WITH_AGENT_RO_SCOPED_TOKEN_MIN_16_CHARS": {
+    "name": "agent-readonly",
+    "read_only": true,
+    "allow_rest": true
+  }
+}

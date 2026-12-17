@@ -1,0 +1,30 @@
+// Least-privilege Tailscale ACL example for Mode 2 (Local PC Direct Server + Tailnet).
+// Allows ONLY tagged edge proxies or peer workstations to reach the local hub guard port.
+{
+  "tagOwners": {
+    "tag:hub-local-host": ["autogroup:admin"],
+    "tag:hub-edge-proxy": ["autogroup:admin"],
+    "tag:hub-peer-client": ["autogroup:admin"]
+  },
+  "acls": [
+    // Allow your thin VPS reverse proxy (Mode 2B) to reach ONLY the guard port (8789) on your local PC.
+    {
+      "action": "accept",
+      "src": ["tag:hub-edge-proxy"],
+      "dst": ["tag:hub-local-host:8789"]
+    },
+    // Allow secondary devices (e.g., laptop/MacBook) to reach Tailscale Serve HTTPS (443).
+    {
+      "action": "accept",
+      "src": ["tag:hub-peer-client"],
+      "dst": ["tag:hub-local-host:443"]
+    }
+  ],
+  "nodeAttrs": [
+    // Enable Tailscale Funnel ONLY on the local hub host if using Mode 2A (Funnel)
+    {
+      "target": ["tag:hub-local-host"],
+      "attr": ["funnel"]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# Cloudflare Tunnel example for Mode 1 (Self-Hosted VPS, zero inbound firewall ports).
+# Route ONLY your hub subdomain to loopback gembridge-guard (127.0.0.1:8789) — NEVER directly to 8788.
+
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /etc/cloudflared/REPLACE_WITH_TUNNEL_UUID.json
+
+ingress:
+  - hostname: hub.example.com
+    service: http://127.0.0.1:8789
+    originRequest:
+      noTLSVerify: false
+  - service: http_status:404

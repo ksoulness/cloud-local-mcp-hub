@@ -1,0 +1,19 @@
+[Unit]
+Description=cloud-local-mcp-hub Default-Deny Protocol Whitelist Guard
+After=network-online.target gembridge.service
+Wants=gembridge.service
+
+[Service]
+Type=simple
+User=hubuser
+WorkingDirectory=/home/hubuser/cloud-local-mcp-hub
+EnvironmentFile=/home/hubuser/gembridge/guard.env
+ExecStart=/home/hubuser/cloud-local-mcp-hub/.venv/bin/clhub guard
+Restart=on-failure
+RestartSec=3
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

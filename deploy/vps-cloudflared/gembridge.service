@@ -1,0 +1,19 @@
+[Unit]
+Description=Upstream GemBridge (Loopback Only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hubuser
+WorkingDirectory=/home/hubuser/gembridge
+EnvironmentFile=/home/hubuser/gembridge/gateway.env
+ExecStart=/home/hubuser/.local/bin/gembridge-server --host 127.0.0.1 --port 8788
+Restart=on-failure
+RestartSec=3
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
