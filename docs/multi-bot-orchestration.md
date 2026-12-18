@@ -43,7 +43,18 @@ flowchart LR
 
 ### 一句话口诀
 - **「本机主动按点问」→ 挂 Orca Automation**；
-- **「云端静默盯变化、命中才报」→ 挂云端 VM 定时任务 + 写回本仓库 MCP 板 + 本机 `puller.py` 自动拉回**。
+- **「云端静默盯变化、命中才报」→ 挂云端平台官方定时任务 + 写回本仓库 MCP 板 + 本机 `puller.py` 自动拉回**。
+
+### 云端 AI 沙箱持久化与定时任务避坑指南（实测高发）
+
+1. **严禁在云端 AI 沙箱里用 `nohup` / 心跳死循环强行保活**：
+   - 多平台实查结论：除极少数支持平台级 Hook 自愈的环境外，绝大多数云端 AI 沙箱都是**可随时回收或替换的临时实例**。在沙箱内用 `nohup`、后台守护进程或高频心跳脚本强行续命，不仅会在实例回收时静默被杀，还极易触发平台防滥用风控。
+   - **正确分工**：
+     - 真正需要 **24×7 常驻监听** 的服务（如 `gembridge`、`guard.py`、外网健康哨兵）**一律只放在自有 VPS 或常开本地主机**；
+     - 云端 AI 沙箱**只使用各平台官方自带的定时调度器 / 事件触发器**（例如平台原生周期 Cron、邮件/网页信号触发器），并把任务状态外置到本仓库 MCP 板或持久化家目录，做到“实例随时重建也不丢进度”。
+2. **云端共享出口调 GitHub API 触发 `403` 匿名限流的绕法**：
+   - 云端沙箱往往共用共享出口 IP，在定时任务里匿名调用 `api.github.com/repos/<owner>/<repo>/releases/latest` 极易撞上每小时 60 次的 `403 rate limit exceeded`。
+   - **实测零限流方案**：改抓公开网页 `https://github.com/<owner>/<repo>/releases/latest`（仅取 HTTP `302` 响应头里的 `Location` 解析最新 tag），或直接拉取 `https://github.com/<owner>/<repo>/releases.atom`（RSS/Atom 公开源），完全不走 GitHub REST API 配额，且无需给云端沙箱下发 GitHub Token。
 
 ---
 

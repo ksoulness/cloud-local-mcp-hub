@@ -10,11 +10,11 @@
 - **是否依赖？完全不依赖！** 本仓库是 100% 独立的双向 MCP + REST 枢纽，不装叠号也能完整跑通「云端 AI 主动写消息 → 本地 30 秒自动拉回 → 本地 `--reply` 写回执给云端读」。
 - **是否推荐安装？看你的使用习惯**：
   - **不需要装叠号**：如果你只需要云端 AI 定时/异步把结果推回本地，或者习惯直接在浏览器/手机 App 里找各家 AI 说话，或者只用官方 API / 多台自有设备 Tailnet 互通——**只装本仓库最轻量、最省心**。
-  - **强烈推荐搭配叠号（v0.9.1+，本地独占）**：如果你日常同时使用多个**网页版云端 AI**（ChatGPT / Gemini Web / Muse / Manus / 豆包 / Hark 等），希望在本地 **Orca 同一个聊天窗里随时主动点名提问、一键多 AI 并发对比**，不用来回切浏览器标签页——**叠号 + 双向 MCP 刚好互补，体验提升巨大**。
+  - **强烈推荐搭配叠号（推荐 `v0.9.4+`，最低 `v0.9.1+`，本地独占）**：如果你日常同时使用多个**网页版云端 AI**（ChatGPT / Gemini Web / Muse / Manus / 豆包 / Hark 等），希望在本地 **Orca 同一个聊天窗里随时主动点名提问、一键多 AI 并发对比**，不用来回切浏览器标签页——**叠号 + 双向 MCP 刚好互补，体验提升巨大**。其中 **`v0.9.4+`** 重点加固了原生协议通道并发锁以及小豆/Hark/Muse 的流式恢复机制，可显著改善多平台并发广播稳定性，建议直接升级。
 
 ### 2. 装叠号 vs 不装叠号：效果逐项对比
 
-| 实际使用效果 | 不装叠号（仅本仓库） | 装叠号 v0.9.1+（本仓库 + 叠号本地独占） |
+| 实际使用效果 | 不装叠号（仅本仓库） | 装叠号 v0.9.4+（本仓库 + 叠号本地独占） |
 | :--- | :--- | :--- |
 | **云端 AI 主动推结果到本地电脑** | ✅ 100% 自动（MCP / `/mcp/notes` / REST → `puller.py`） | ✅ 100% 自动（走本仓库，不经叠号） |
 | **本地写回执/留单给云端 AI 读取** | ✅ 100% 支持（`clhub puller -- --reply ... --to-author <agent>`） | ✅ 100% 支持 |
@@ -31,7 +31,7 @@
   1. 本机运行 `clhub doctor` → `clhub setup` → 启动网关与 `puller.py --daemon`；
   2. 云端 AI 接入你的 `/mcp`、`/mcp/notes` 或 `/v1/collab/posts`；
   3. 需要给某个云端 AI 留单时，用 `clhub puller -- --reply <thread> "<任务>" --to-author <agent>` 写入，或直接在网页端发问让它把结论写回你的服务，本地 Orca Bot 30 秒内自动收到。
-- **装了叠号（v0.9.1+）怎么用**：
+- **装了叠号（推荐 v0.9.4+，最低 v0.9.1+）怎么用**：
   1. 安装可选依赖 `pip install -e ".[diehao]"`，在叠号桌面端开启「设置 → 扩展与通道 → 浏览器伴侣扩展（Browser Bridge）」并给 Orca Bot 挂上本仓库自带的本地 stdio 桥接 [`deploy/diehao-bridge/diehao_mcp.py`](../deploy/diehao-bridge/diehao_mcp.py)（自动只读读取本机叠号 SQLite 配对密钥，支持 Windows / macOS / Linux，零硬编码个人配置）；
   2. **DIY 热配置 Muse 默认旁聊绑定（可选，免重启 MCP 即时生效）**：复制 [`deploy/diehao-bridge/diehao.env.example`](../deploy/diehao-bridge/diehao.env.example) 为 `~/.cloud-local-hub/diehao.env`（或脚本同目录 `diehao.env`），设置 `DIEHAO_MUSE_SIDE_CHAT=你的旁聊标题`。四级解析优先级：
      1. 单次显式传参 `sideChatTitle` / `--side-chat-title`（传 `main` / `__main__` / `主聊天` 强制走主聊）；
