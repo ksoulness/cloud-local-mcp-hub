@@ -21,7 +21,7 @@
 | **本地主动拍醒休眠中的网页 AI 立刻回答** | ❌ 需手动切浏览器/手机 App 提问，或等云端定时任务触发 | ✅ 在 Orca 聊天窗直接发 `Dot：...` / `Muse：...` 秒级同步拿到原文回复 |
 | **一键让多个/全部云端 AI 并发对比同一问题** | ❌ 需分别到各网页端复制粘贴，或发异步单等各自拉取 | ✅ 一句 `Muse+Dot：...` 或 `全体：...` 并发返回、分段原样展示 |
 | **策略拒写外部板的网页 AI（如部分单主线平台）** | ⚠️ 无法异步回推，只能网页手动复制 | ✅ 可走叠号本地点名同步拿结果，依然能纳入统一工作台 |
-| **Muse 旁聊隔离（不污染主会话）** | 通过网页端手工切旁聊 | ✅ v0.9.1+ 支持 `sideChatTitle` 参数直达指定旁聊 |
+| **Muse 旁聊隔离（不污染主会话）** | 通过网页端手工切旁聊 | ✅ v0.9.1+ + 内置 [`diehao_mcp.py`](../deploy/diehao-bridge/diehao_mcp.py) 单发与广播双路透传 `sideChatTitle`（仅发给 Muse），并支持 `diehao.env` 热配置免重启 |
 | **多台自有设备（Win / Mac / Linux）Tailnet 互通** | ✅ 原生支持 | ✅ 原生支持 |
 | **安装与维护复杂度** | 极低（纯 Python） | 需在本机装叠号桌面端并保持各网页账号登录态 |
 | **安全隔离红线** | 默认拒绝网关 + `principal_id` 白名单 | 同左，且**严禁把叠号挂进云端 Hub，严禁云端来信自动触发叠号出站** |
@@ -32,10 +32,16 @@
   2. 云端 AI 接入你的 `/mcp`、`/mcp/notes` 或 `/v1/collab/posts`；
   3. 需要给某个云端 AI 留单时，用 `clhub puller -- --reply <thread> "<任务>" --to-author <agent>` 写入，或直接在网页端发问让它把结论写回你的服务，本地 Orca Bot 30 秒内自动收到。
 - **装了叠号（v0.9.1+）怎么用**：
-  1. 在上述基础上，在叠号桌面端开启 `Browser Bridge` 并给 Orca Bot 挂上本地 `diehao` stdio MCP；
-  2. 需要**主动找单个 AI** 时直接发 `Dot：...` / `Muse：...` / `Hark：...` / `Gemini：...`；
-  3. 需要**多家或全体并发**时直接发 `Muse+Dot：...` 或 `全体：...`；
-  4. 云端 AI 跑完长耗时任务或定时盯梢后，依然走本仓库的双向 MCP 主动写回，本地 `puller.py` 自动拉回——**叠号管「主动出站拍醒」，双向 MCP 管「异步主动回传」**。
+  1. 安装可选依赖 `pip install -e ".[diehao]"`，在叠号桌面端开启「设置 → 扩展与通道 → 浏览器伴侣扩展（Browser Bridge）」并给 Orca Bot 挂上本仓库自带的本地 stdio 桥接 [`deploy/diehao-bridge/diehao_mcp.py`](../deploy/diehao-bridge/diehao_mcp.py)（自动只读读取本机叠号 SQLite 配对密钥，支持 Windows / macOS / Linux，零硬编码个人配置）；
+  2. **DIY 热配置 Muse 默认旁聊绑定（可选，免重启 MCP 即时生效）**：复制 [`deploy/diehao-bridge/diehao.env.example`](../deploy/diehao-bridge/diehao.env.example) 为 `~/.cloud-local-hub/diehao.env`（或脚本同目录 `diehao.env`），设置 `DIEHAO_MUSE_SIDE_CHAT=你的旁聊标题`。四级解析优先级：
+     1. 单次显式传参 `sideChatTitle` / `--side-chat-title`（传 `main` / `__main__` / `主聊天` 强制走主聊）；
+     2. 环境变量 `DIEHAO_MUSE_SIDE_CHAT`；
+     3. 每次调用动态热读取配置文件（`DIEHAO_CONFIG_PATH` → `~/.cloud-local-hub/diehao.env` → `<script_dir>/diehao.env`）；
+     4. 均未配置时默认走主聊（完全通用，零硬编码）。
+     - 单发（`diehao_chat`）与广播（`diehao_broadcast`）均严格**仅对 `providerId == "muse"` 附带 `sideChatTitle`**，绝不透传给 Dot / Cue / Hark / 小豆等其他平台；可通过 `diehao_list_accounts` 或 `python deploy/diehao-bridge/diehao_mcp.py --status` 的 `museDefaultSideChat` 字段即时核验当前生效绑定。
+  3. 需要**主动找单个 AI** 时直接发 `Dot：...` / `Muse：...` / `Hark：...` / `Gemini：...`；
+  4. 需要**多家或全体并发**时直接发 `Muse+Dot：...` 或 `全体：...`；
+  5. 云端 AI 跑完长耗时任务或定时盯梢后，依然走本仓库的双向 MCP 主动写回，本地 `puller.py` 自动拉回——**叠号管「主动出站拍醒」，双向 MCP 管「异步主动回传」**。
 
 ### 4. 叠号能力边界与常见问题（实测核实）
 - **哪些账号能走叠号 Browser Bridge？**

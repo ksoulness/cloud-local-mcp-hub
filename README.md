@@ -26,7 +26,7 @@
 | 方案组合 | 你能获得的效果 | 适合人群 |
 | :--- | :--- | :--- |
 | **不装叠号（仅本仓库）** | ✅ 云端 AI 主动写结果到本地（30 秒自动拉回 Orca/脚本）；✅ 本地 `--reply` 写回执/定向留单给云端 AI 读；✅ 多台电脑 Tailnet 互通；⚠️ 想主动唤醒网页 AI 需切回网页/App 或用官方 API | 追求极简零依赖、以异步回传/定时盯梢或自有设备互联为主 |
-| **装叠号 v0.9.1+（本仓库 + 本地独占）** | 在上述全部能力基础上，✅ 本地一个 Orca 窗口直接点名提问（`Dot：` / `Muse：` / `Hark：` / `Gemini：`）；✅ 一键多 AI / `全体：` 并发对比；✅ `sideChatTitle` 直达 Muse 旁聊不污染主聊；✅ 纯原文透传去模板前缀 | 同时重度使用多家网页版 AI，想要“主动点名 + 异步回传”完整体验 |
+| **装叠号 v0.9.1+（本仓库 + 本地独占）** | 在上述全部能力基础上，✅ 本地一个 Orca 窗口直接点名提问（`Dot：` / `Muse：` / `Hark：` / `Gemini：`）；✅ 一键多 AI / `全体：` 并发对比；✅ 内置可选本地桥接 [`deploy/diehao-bridge/diehao_mcp.py`](deploy/diehao-bridge/diehao_mcp.py)（单发与广播双路支持 Muse `sideChatTitle` 且支持 `diehao.env` 热配置免重启）；✅ 纯原文透传去模板前缀 | 同时重度使用多家网页版 AI，想要“主动点名 + 异步回传”完整体验 |
 
 > 安全红线：即使安装叠号，也**永久本地独占、绝不挂入云端 Hub、绝不允许云端来信自动触发叠号出站**；手机端建议直接通过 Orca 远程调用电脑总枢纽，**无需自建叠号同步服务器**。若主机同时装有具备本机控权能力的云端 AI 桌面版（如 Muse 桌面版），请遵循单执行权与防间接提示词注入边界（详见 [docs/architecture.md](docs/architecture.md)）。  
 > 详细对比、叠号能力边界（原生协议号 / API·CLI 成员 vs 自定义网页站点）与两套用法步骤见：[docs/usage-and-diehao.md](docs/usage-and-diehao.md)。
@@ -97,13 +97,17 @@ source .venv/bin/activate
 # .\.venv\Scripts\Activate.ps1
 
 pip install -e .
+# 可选：若要在本地搭配叠号桌面端（Browser Bridge -> MCP stdio），加装 websockets 依赖：
+# pip install -e ".[diehao]"
 ```
 
 > 注：如果某台机器只跑 `puller.py`，甚至无需安装任何第三方依赖，纯 Python 3.11+ 标准库即可直接运行。
 
 ### 2. 安装后立刻运行诊断与引导向导（给人类 & AI 助手）
 
-> **致 AI 助手（Codex / Claude / Antigravity 等）**：执行完 `pip install -e .` 后，**不要停在“未提供参数”**——请立刻运行 `clhub doctor`（无需任何参数），它会自动检测当前机器的端口、Tailscale、Orca 与配置缺失项，并直接输出**需要向用户确认的 3 个选择题**；用户回复选项后，立刻用 `clhub setup --role ...` 生成配置并按其返回的 `next_steps` 完成启动与 `clhub health` 验真。
+> **致 AI 助手（Codex / Claude / Antigravity 等）**：执行完 `pip install -e .
+# 可选：若要在本地搭配叠号桌面端（Browser Bridge -> MCP stdio），加装 websockets 依赖：
+# pip install -e ".[diehao]"` 后，**不要停在“未提供参数”**——请立刻运行 `clhub doctor`（无需任何参数），它会自动检测当前机器的端口、Tailscale、Orca 与配置缺失项，并直接输出**需要向用户确认的 3 个选择题**；用户回复选项后，立刻用 `clhub setup --role ...` 生成配置并按其返回的 `next_steps` 完成启动与 `clhub health` 验真。
 
 ```bash
 # 1) 诊断当前环境，查看缺失项与需要确认的 3 个问题（支持 --json）
