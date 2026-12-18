@@ -9,9 +9,9 @@ User=hubuser
 WorkingDirectory=/home/hubuser/cloud-local-mcp-hub
 EnvironmentFile=/home/hubuser/gembridge/guard.env
 ExecStart=/home/hubuser/cloud-local-mcp-hub/.venv/bin/clhub guard
-Restart=on-failure
+Restart=always
 RestartSec=3
-MemoryMax=192M
+MemoryMax=64M
 NoNewPrivileges=true
 PrivateTmp=true
 

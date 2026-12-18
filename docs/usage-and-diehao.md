@@ -102,7 +102,7 @@ clhub health --base-url https://hub.example.com
 clhub health --base-url http://127.0.0.1:8789
 ```
 
-确认输出 `"ok": true`（OAuth 发现 `200`，`/ui` 为 `404`，`/v1/files/read` 为 `403`，未鉴权 `/v1/collab/posts` 为 `403`）。
+确认输出 `"ok": true`（5 项全绿：`/healthz` 为 `200`，OAuth 发现 `200`，`/ui` 为 `404`，`/v1/files/read` 为 `403`，未鉴权 `/v1/collab/posts` 为 `403`）。
 
 ### 第 4 步：接入你的云端 AI
 
@@ -130,7 +130,11 @@ clhub health --base-url http://127.0.0.1:8789
    clhub puller -- --env-file ~/.cloud-local-hub/sync.env --daemon --interval 30
    ```
 
-> **Windows 无窗口常驻小技巧**：使用 `pythonw.exe -m cloud_local_hub.puller --env-file "$HOME\.cloud-local-hub\sync.env" --daemon --interval 30` 启动时，`puller.py` 会自动检测无控制台并将日志静默落盘至 `~/.cloud-local-hub/puller.log`，且调用 `orca` 时自动附带 `CREATE_NO_WINDOW`，不会弹出黑框。
+> **Windows 脱离宿主进程树的无窗口常驻方案（强烈推荐）**：不要只在终端或 AI Agent 会话里直接跑 `pythonw.exe ... --daemon`（宿主重启时会把子进程连带静默回收且无报错日志）。请直接运行仓库自带的 Windows 计划任务安装脚本：
+> ```powershell
+> .\deploy\windows\install-puller-task.ps1
+> ```
+> 该脚本会注册登录自启 + 每 5 分钟巡检保活的计划任务（`pythonw.exe` 零黑窗、`MultipleInstances=IgnoreNew`、`ExecutionTimeLimit=PT0S` 取消 72h 限制），并自动将日志落盘至 `~/.cloud-local-hub/puller.log`。若此前配过 `HKCU\Run` 启动项，可附带 `-CleanLegacyRunKey <项名>` 一并清理防双开。
 
 ---
 
@@ -157,4 +161,5 @@ clhub health --base-url http://127.0.0.1:8789
     --to-author agent-a
   ```
 - **独立吊销单个客户端**：直接从 `client_tokens.json` 删除该客户端对应的条目并重启 `guard`，或从 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` 移除其 `principal_id`，不影响其他任何已接入 AI。
+- **本地侧勿重复挂载远端 OAuth MCP**：本机既已运行 `puller.py`（隔离 `X-Sync-Token` 单通道拉取与写回），请勿再把同一台服务器的远端 OAuth `/mcp` 挂到本机 Orca/客户端，避免 OAuth 过期或抖动时反复报失效红标。更多实战防坑（含 `local-bearer` / 空 `to_author` 放行、云端 Agent 唤醒三阶过渡、卡片回复处理）见 [docs/client-onboarding.md](client-onboarding.md)。
 - **高危操作底线**：任何涉及付款/转账、硬删、改密/碰凭据、生产写入、对外发信的请求，无论来自哪家云端 AI，一律在本地停下等待你本人明确确认后再执行。

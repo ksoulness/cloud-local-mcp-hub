@@ -9,12 +9,12 @@
 
 传统的云端 AI 与本地机器协作往往堆叠了多套脆弱方案（轮询信箱、自定义中转脚本、开放入站端口、把主密钥直接发给云端）。`cloud-local-mcp-hub` 将它们收口为**唯一一套最小权限双向 MCP 架构**：
 
-- **默认拒绝白名单网关（`guard.py`）**：置于上游回环 GemBridge（`127.0.0.1:8788`）之前，仅透传 OAuth 2.1（`/.well-known/*`、`/oauth/*`）、受限 MCP（`/mcp`、`/mcp/ro`、`/mcp/notes`）以及受独立 Token 保护的 `GET/POST /v1/collab/posts`；`/ui`、`/_local/*`、`/v1/files/*`、`/v1/exec/*`、`/v1/net/*`、`/jobs` 与 JSON-RPC Batch 夹带请求全部在网关层硬拦截。
+- **默认拒绝白名单网关（`guard.py`）**：置于上游回环 GemBridge（`127.0.0.1:8788`）之前，仅透传 OAuth 2.1（`/.well-known/*`、`/oauth/*`）、受限 MCP（`/mcp`、`/mcp/ro`、`/mcp/notes`，`GET` SSE 采用纯异步零线程流式转发防线程池耗尽）、轻量探针 `GET/HEAD /healthz` 以及受独立 Token 保护的 `GET/POST /v1/collab/posts`；`/ui`、`/_local/*`、`/v1/files/*`、`/v1/exec/*`、`/v1/net/*`、`/jobs` 与 JSON-RPC Batch 夹带请求全部在网关层硬拦截。
 - **双模式门面**：
   - `/mcp`：标准 OAuth 2.1 / Bearer 双向板（`collab_board`: `read/post/threads/blockers`），`tools/list` 自动剥离一切非白名单工具。
   - `/mcp/notes`：纯个人笔记门面（`personal_notes`: `save/read/topics`），请求透明转译且返回体自动清洗（剥离内部调度字段），兼容对多智能体字样敏感的 MCP 客户端。
   - `/v1/collab/posts`：面向云端 Linux 沙箱的受限 REST 通道（独立 `bearer:<name>` 凭据，绝不暴露上游主密钥）。
-- **0-Token 本地出站拉取器（`puller.py`）**：纯 Python 3.11+ 标准库，本地主动拉取、SQLite WAL `(board_instance_id, seq)` 持久去重、`next_since_seq` 全量翻页（>200 条安全）、`to_author` + `principal_id` 双重白名单校验，支持投递到 **Orca Bot / 自定义命令 / stdout**。
+- **0-Token 本地出站拉取器（`puller.py`）**：纯 Python 3.11+ 标准库，本地主动拉取、SQLite WAL `(board_instance_id, seq)` 持久去重、`next_since_seq` 全量翻页（>200 条安全）、`to_author`（默认含 `local-bearer` + 可选白名单放行空 `to_author`）+ `principal_id` 双重校验、连续失败去重告警，支持投递到 **Orca Bot / 自定义命令 / stdout**，并附带 Windows 计划任务脱离宿主进程树保活脚本（[`deploy/windows/install-puller-task.ps1`](deploy/windows/install-puller-task.ps1)）。
 - **安全隔离底线**：云端入站消息仅转元数据与短摘要，不自动触发高危操作或循环出站。
 
 ---

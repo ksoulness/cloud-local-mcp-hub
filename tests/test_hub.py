@@ -749,6 +749,67 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
                 puller.run_poll_cycle(cfg, store, poll_fn=failing_poll, alert_fn=fake_alert)
             self.assertEqual(alerts, [3, 3])
 
+    def test_local_bearer_included_in_default_to_authors(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            cli._provision_configs(
+                out_dir=out_dir,
+                role="client",
+                base_url="https://hub.example.com",
+                bind_host="127.0.0.1",
+                bind_port=8789,
+                backend_url="http://127.0.0.1:8788",
+                backend_mode="builtin",
+                board_id="local-bearer-test",
+                clients=["agent-a"],
+                delivery_mode="stdout",
+                orca_bot="bot:local-hub",
+                delivery_cmd="",
+                allow_tailnet_bind=False,
+                force=True,
+            )
+            cfg = puller.load_puller_config(out_dir / "sync.env")
+            self.assertIn("local-bearer", cfg.to_authors)
+
+            # Also verify fallback default when sync.env omits CLHUB_TO_AUTHORS
+            minimal_env = out_dir / "minimal.env"
+            minimal_env.write_text(
+                "CLHUB_BASE_URL=https://hub.example.com\n"
+                "CLHUB_SYNC_TOKEN=tok\n"
+                "CLHUB_TRUSTED_PRINCIPALS=oauth:fam_trusted\n",
+                encoding="utf-8",
+            )
+            cfg_default = puller.load_puller_config(minimal_env)
+            self.assertIn("local-bearer", cfg_default.to_authors)
+
+            store = puller.PullerStateStore(out_dir / "state.db")
+            store.set_cursor(cfg_default.board_instance_id, 1)
+            delivered_seqs: list[int] = []
+
+            def fake_fetch(_c: Any, since_seq: int) -> dict[str, Any]:
+                return {
+                    "posts": [
+                        {
+                            "seq": 2,
+                            "principal_id": "oauth:fam_trusted",
+                            "author": "cloud-agent",
+                            "to_author": "local-bearer",
+                            "thread_id": "t1",
+                            "body": "reply echoing local-bearer author",
+                        }
+                    ],
+                    "has_more": False,
+                    "next_since_seq": 2,
+                }
+
+            def fake_deliver(_c: Any, post: dict[str, Any]) -> str:
+                delivered_seqs.append(int(post["seq"]))
+                return "ok"
+
+            res = puller.poll_once(cfg_default, store, fetch_fn=fake_fetch, deliver_fn=fake_deliver)
+            self.assertEqual(res["delivered"], 1)
+            self.assertEqual(delivered_seqs, [2])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

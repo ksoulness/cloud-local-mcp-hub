@@ -52,7 +52,8 @@ sudo systemctl enable --now gembridge.service gembridge-guard.service
 clhub health --base-url https://hub.example.com
 ```
 
-4 项检查应全部通过：
+5 项检查应全部通过：
+- `healthz_200`: `200`（网关轻量探针，2s 环回探测上游 `8788`；异常返 `503`）
 - `oauth_discovery_200`: `200`
 - `ui_blocked_404`: `404`
 - `files_blocked_403`: `403`
@@ -68,3 +69,19 @@ clhub puller -- --env-file ~/.cloud-local-hub/sync.env --daemon --interval 30
 ```
 
 本地电脑无需开放任何防火墙入站端口，也无需配置任何入站 Tailnet ACL。
+
+> **Windows 保活重要提示**：不要只在终端或 AI Agent 会话里直接启动 `pythonw.exe ... --daemon`——那样进程仍挂在宿主进程树下，终端或 Orca 重启时会被静默回收且无崩溃日志。请直接使用仓库内置脚本注册脱离宿主进程树的计划任务（登录自启 + 每 5 分钟巡检保活 + 取消 72h 上限）：
+> ```powershell
+> .\deploy\windows\install-puller-task.ps1
+> ```
+
+## 6. 生产高可用加固清单（实测推荐）
+
+如果你把本套服务长期部署在 1 GB 内存左右的小型 VPS 上，建议补齐以下 4 项加固：
+
+1. **systemd 统一自愈与内存封顶**：`gembridge`（`MemoryMax=128M`）、`gembridge-guard`（`MemoryMax=64M`，大流量可调至 `128M`）与 `cloudflared` 全部设置 `Restart=always`、`RestartSec=3`（仓库内两份 `.service` 模板已预置）。
+2. **小内存 VPS 启用 256M 持久化 zram（zstd）**：零磁盘磨损、零额外费用，防止突发内存尖峰触发 OOM Kill。
+3. **SQLite 每日原子热备（严禁直接 `cp` 正在写入的 WAL 数据库）**：每日定时在 VPS 上使用 Python `sqlite3.backup()` 导出 `collab.db` 与 `oauth.db` 并执行 `PRAGMA quick_check`，打包附带 `.sha256` 校验拉回异地/NAS，保留最近 14 份快照。
+4. **外网 5 分钟探活 + 本机连续失败告警**：
+   - 外网监控（如 Uptime Kuma / 独立哨兵）每 5 分钟探测 `GET https://hub.example.com/healthz`（期望 `200`）；
+   - 本机 `sync.env` 配置 `CLHUB_ALERT_BOT=bot:<你的运维Bot>` 与 `CLHUB_ALERT_THRESHOLD=3`，连续 3 次轮询超时自动告警且去重，恢复后自动清零重新布防。

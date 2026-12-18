@@ -163,7 +163,7 @@ def _provision_configs(
         f"CLHUB_BASE_URL={base_url}",
         f"CLHUB_SYNC_TOKEN={sync_token if role != 'client' else 'REPLACE_WITH_SERVER_GUARD_SYNC_TOKEN'}",
         f"CLHUB_BOARD_ID={board_id}",
-        "CLHUB_TO_AUTHORS=local,win,hub",
+        "CLHUB_TO_AUTHORS=local,local-bearer,win,hub",
         "CLHUB_TRUSTED_PRINCIPALS=" + ",".join(f"bearer:{m['name']}" for m in client_map.values()),
         f"CLHUB_DELIVERY_MODE={delivery_mode}",
         f"CLHUB_ORCA_BOT={orca_bot}",
