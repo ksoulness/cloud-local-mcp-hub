@@ -810,6 +810,56 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
             self.assertEqual(res["delivered"], 1)
             self.assertEqual(delivered_seqs, [2])
 
+    def test_macos_tailscale_fallback_and_setup_launchd_hints(self) -> None:
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            # 1) Verify Tailscale .app fallback when PATH lookup misses
+            app_ts = str(Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale"))
+            orig_is_file = Path.is_file
+
+            def fake_is_file(self_p: Path) -> bool:
+                if str(self_p) == app_ts:
+                    return True
+                return orig_is_file(self_p)
+
+            with mock.patch("cloud_local_hub.cli.shutil.which", return_value=None), mock.patch.object(
+                Path, "is_file", fake_is_file
+            ):
+                found = cli._find_tailscale_bin()
+                self.assertEqual(found, app_ts)
+
+            # 2) Verify macOS setup outputs launchd hints and default `mac` to_author
+            buf = io.StringIO()
+            with mock.patch("cloud_local_hub.cli.sys.platform", "darwin"), mock.patch("sys.stdout", buf):
+                rc = cli.main(
+                    [
+                        "setup",
+                        "--role",
+                        "local-tailnet",
+                        "--tailnet-mode",
+                        "funnel",
+                        "--backend",
+                        "builtin",
+                        "--out-dir",
+                        str(out_dir),
+                        "--delivery-mode",
+                        "orca",
+                        "--orca-bot",
+                        "bot:mac-hub",
+                        "--force",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            joined = "\n".join(payload["next_steps"])
+            self.assertIn("install-puller-launchd.sh", joined)
+            self.assertIn("install-server-launchd.sh", joined)
+            cfg = puller.load_puller_config(out_dir / "sync.env")
+            self.assertIn("mac", cfg.to_authors)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

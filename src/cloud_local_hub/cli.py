@@ -30,11 +30,25 @@ def _port_open(host: str, port: int, timeout: float = 0.4) -> bool:
         return False
 
 
+def _find_tailscale_bin() -> str:
+    found = shutil.which("tailscale") or shutil.which("tailscale.exe")
+    if found:
+        return found
+    for candidate in (
+        Path("/opt/homebrew/bin/tailscale"),
+        Path("/usr/local/bin/tailscale"),
+        Path("/Applications/Tailscale.app/Contents/MacOS/Tailscale"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
+
 def _detect_tailscale() -> dict[str, Any]:
-    ts_bin = shutil.which("tailscale") or shutil.which("tailscale.exe")
+    ts_bin = _find_tailscale_bin()
     if not ts_bin:
-        return {"installed": False, "logged_in": False, "ipv4": "", "dns_name": ""}
-    info: dict[str, Any] = {"installed": True, "logged_in": False, "ipv4": "", "dns_name": ""}
+        return {"installed": False, "logged_in": False, "ipv4": "", "dns_name": "", "bin": ""}
+    info: dict[str, Any] = {"installed": True, "logged_in": False, "ipv4": "", "dns_name": "", "bin": ts_bin}
     try:
         res = subprocess.run([ts_bin, "status", "--json"], capture_output=True, text=True, timeout=3, check=False)
         if res.returncode == 0 and res.stdout.strip():
@@ -59,7 +73,10 @@ def _detect_orca() -> str:
     for candidate in (
         Path.home() / "AppData" / "Local" / "Programs" / "Orca" / "resources" / "bin" / "orca.exe",
         Path("/Applications/Orca.app/Contents/Resources/bin/orca"),
+        Path.home() / "Applications" / "Orca.app" / "Contents" / "Resources" / "bin" / "orca",
+        Path("/opt/homebrew/bin/orca"),
         Path("/usr/local/bin/orca"),
+        Path.home() / ".local" / "bin" / "orca",
     ):
         if candidate.is_file():
             return str(candidate)
@@ -163,7 +180,7 @@ def _provision_configs(
         f"CLHUB_BASE_URL={base_url}",
         f"CLHUB_SYNC_TOKEN={sync_token if role != 'client' else 'REPLACE_WITH_SERVER_GUARD_SYNC_TOKEN'}",
         f"CLHUB_BOARD_ID={board_id}",
-        "CLHUB_TO_AUTHORS=local,local-bearer,win,hub",
+        "CLHUB_TO_AUTHORS=local,local-bearer,win,mac,hub",
         "CLHUB_TRUSTED_PRINCIPALS=" + ",".join(f"bearer:{m['name']}" for m in client_map.values()),
         f"CLHUB_DELIVERY_MODE={delivery_mode}",
         f"CLHUB_ORCA_BOT={orca_bot}",
@@ -504,25 +521,43 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         return 2
 
     next_steps: list[str] = []
+    is_macos = sys.platform == "darwin"
+    is_win = os.name == "nt"
+    daemon_hint = (
+        f"./deploy/macos/install-puller-launchd.sh --env-file \"{out_dir / 'sync.env'}\""
+        if is_macos
+        else (
+            f".\\deploy\\windows\\install-puller-task.ps1 -EnvFile \"{out_dir / 'sync.env'}\""
+            if is_win
+            else f"clhub puller -- --env-file \"{out_dir / 'sync.env'}\" --daemon --interval 30"
+        )
+    )
     if role == "client":
         next_steps.append(f"1. 打开 {out_dir / 'sync.env'}，把 CLHUB_SYNC_TOKEN 替换为你服务端 guard.env 中的 GUARD_SYNC_TOKEN。")
         next_steps.append(f"2. 初始化正基线：clhub puller -- --env-file \"{out_dir / 'sync.env'}\" --init-baseline")
-        next_steps.append(f"3. 启动拉取器：clhub puller -- --env-file \"{out_dir / 'sync.env'}\" --daemon --interval 30")
+        next_steps.append(f"3. 启动脱离宿主进程树的常驻拉取器：{daemon_hint}")
     else:
         if backend_mode == "builtin":
             next_steps.append(f"1. 启动内置回环后端（终端 1）：clhub backend --db \"{out_dir / 'backend_board.db'}\"")
         else:
             next_steps.append(f"1. 编辑 {out_dir / 'guard.env'} 填好外部 GemBridge 的 GUARD_GATEWAY_ENV_FILE，并确保 127.0.0.1:8788 已启动。")
         if role == "local-tailnet":
-            next_steps.append(
-                f"2. 启动本地网关并挂 Tailscale（终端 2）："
-                f" .\\deploy\\local-tailnet\\start-local-tailnet.ps1 -Mode {tailnet_mode} -EnvDir \"{out_dir}\""
-                f" （macOS/Linux 用 ./deploy/local-tailnet/start-local-tailnet.sh {tailnet_mode}）"
-            )
+            if is_macos:
+                next_steps.append(
+                    f"2. 启动本地网关并挂 Tailscale（终端 2）："
+                    f" ./deploy/local-tailnet/start-local-tailnet.sh {tailnet_mode} --env-dir \"{out_dir}\""
+                    f" （如需开机自启后台守护，改用 ./deploy/macos/install-server-launchd.sh --env-dir \"{out_dir}\" --tailnet-mode {tailnet_mode}）"
+                )
+            else:
+                next_steps.append(
+                    f"2. 启动本地网关并挂 Tailscale（终端 2）："
+                    f" .\\deploy\\local-tailnet\\start-local-tailnet.ps1 -Mode {tailnet_mode} -EnvDir \"{out_dir}\""
+                    f" （macOS/Linux 用 ./deploy/local-tailnet/start-local-tailnet.sh {tailnet_mode} --env-dir \"{out_dir}\"）"
+                )
         else:
             next_steps.append("2. 启动白名单网关并配 Cloudflare Tunnel -> http://127.0.0.1:8789（详见 docs/deploy-self-hosted-vps.md）。")
         next_steps.append(f"3. 安全验真：clhub health --base-url {base_url}")
-        next_steps.append(f"4. 初始化拉取基线并启动守护：clhub puller -- --env-file \"{out_dir / 'sync.env'}\" --init-baseline && clhub puller -- --env-file \"{out_dir / 'sync.env'}\" --daemon --interval 30")
+        next_steps.append(f"4. 初始化拉取基线并启动守护：clhub puller -- --env-file \"{out_dir / 'sync.env'}\" --init-baseline && {daemon_hint}")
 
     res["next_steps"] = next_steps
     print(json.dumps(res, indent=2, ensure_ascii=False))

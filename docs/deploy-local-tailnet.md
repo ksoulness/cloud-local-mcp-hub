@@ -73,4 +73,5 @@
 ## 模式 B 运行建议
 
 - 本地电脑睡眠或关机期间，云端 AI 无法写入本地服务；如果云端 AI 需要 24×7 异步留言，推荐切回 [模式 A（自建云端 VPS）](deploy-self-hosted-vps.md)。
+- **macOS 用户专享**：`start-local-tailnet.sh` 已自动兼容 Mac App Store / Standalone 版 Tailscale（`/Applications/Tailscale.app/Contents/MacOS/Tailscale`）与 `.venv/bin/python3`；如需开机自启后台保活，请直接使用 [docs/deploy-macos.md](deploy-macos.md) 中的 `launchd` 安装脚本。
 - 无论选择哪种模式，两套模式的**网关代码、MCP 端点、客户端配置格式、本地拉取器与安全策略完全一致**，随时可以通过只改 `CLHUB_BASE_URL` 无缝切换。

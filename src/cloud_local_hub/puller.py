@@ -130,7 +130,7 @@ def load_puller_config(env_file: Path | None = None) -> PullerConfig:
     base_url = get("CLHUB_BASE_URL", "http://127.0.0.1:8789").rstrip("/")
     sync_token = get("CLHUB_SYNC_TOKEN", "")
     board_instance_id = get("CLHUB_BOARD_ID", "cloud-local-hub-v1")
-    to_authors = _split_csv(get("CLHUB_TO_AUTHORS", "local,local-bearer,win,hub"))
+    to_authors = _split_csv(get("CLHUB_TO_AUTHORS", "local,local-bearer,win,mac,hub"))
     trusted_principals = _split_csv(get("CLHUB_TRUSTED_PRINCIPALS", ""))
     orca_bot = get("CLHUB_ORCA_BOT", "bot:local-hub")
     orca_bot_routes = _parse_bot_routes(get("CLHUB_ORCA_BOT_ROUTES", ""))
@@ -399,7 +399,10 @@ def _resolve_orca_bin(cfg: PullerConfig) -> str:
     for candidate in (
         Path.home() / "AppData" / "Local" / "Programs" / "Orca" / "resources" / "bin" / "orca.exe",
         Path("/Applications/Orca.app/Contents/Resources/bin/orca"),
+        Path.home() / "Applications" / "Orca.app" / "Contents" / "Resources" / "bin" / "orca",
+        Path("/opt/homebrew/bin/orca"),
         Path("/usr/local/bin/orca"),
+        Path.home() / ".local" / "bin" / "orca",
     ):
         if candidate.is_file():
             return str(candidate)

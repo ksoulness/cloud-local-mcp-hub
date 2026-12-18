@@ -136,6 +136,13 @@ clhub health --base-url http://127.0.0.1:8789
 > ```
 > 该脚本会注册登录自启 + 每 5 分钟巡检保活的计划任务（`pythonw.exe` 零黑窗、`MultipleInstances=IgnoreNew`、`ExecutionTimeLimit=PT0S` 取消 72h 限制），并自动将日志落盘至 `~/.cloud-local-hub/puller.log`。若此前配过 `HKCU\Run` 启动项，可附带 `-CleanLegacyRunKey <项名>` 一并清理防双开。
 
+> **macOS 脱离终端/Orca 的常驻保活方案（LaunchAgent）**：直接运行仓库自带的 macOS 安装脚本，开机自启 + 崩溃自动拉起 + 自动注入 Homebrew/`Orca.app` PATH：
+> ```bash
+> chmod +x ./deploy/macos/install-puller-launchd.sh
+> ./deploy/macos/install-puller-launchd.sh
+> ```
+> 完整 macOS 部署（含 Mac mini 模式 B 服务端 LaunchAgent 与 App Store 版 Tailscale 兼容说明）见 [docs/deploy-macos.md](deploy-macos.md)。
+
 ---
 
 ## 三、本地投递模式切换（不止支持 Orca）
