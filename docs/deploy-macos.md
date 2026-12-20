@@ -113,7 +113,7 @@ tail -f ~/.cloud-local-hub/puller.log
 
 ## 4. 在 macOS 上搭配叠号 App（可选）
 
-- 叠号官方提供 **macOS Universal `.dmg`（同时支持 M 系列与 Intel，推荐直接升级 `v0.9.4+` 以获得并发锁与流式恢复加固）**；首次打开若遇 macOS 未公证提示，可在 Finder 右键选择「打开」，或对 `.app` 执行 `xattr -cr /Applications/<叠号>.app`。
+- 叠号官方提供 **macOS Universal `.dmg`（同时支持 M 系列与 Intel，推荐直接升级 `v0.9.4+` 以获得并发锁与流式恢复加固；注：截至 2026-12-20 上游 `v0.9.5` 尚未合并 Gemini Agent 与 Today AI 原生适配，这两家过渡期统一走本仓库远程 MCP）**；首次打开若遇 macOS 未公证提示，可在 Finder 右键选择「打开」，或对 `.app` 执行 `xattr -cr /Applications/<叠号>.app`。
 - **本地桥接即插即用**：安装 `pip install -e ".[diehao]"` 后，仓库自带的 [`deploy/diehao-bridge/diehao_mcp.py`](../deploy/diehao-bridge/diehao_mcp.py) 会自动定位 macOS 叠号数据库 `~/Library/Application Support/com.ldjx.accountmanager/accounts.db`（只读模式，不打印密钥）。如需固定 Muse 路由到指定旁聊，复制 [`deploy/diehao-bridge/diehao.env.example`](../deploy/diehao-bridge/diehao.env.example) 到 `~/.cloud-local-hub/diehao.env` 填写 `DIEHAO_MUSE_SIDE_CHAT` 即可热生效（单发与广播双路仅对 Muse 生效，传 `main`/`主聊天` 临时切回主聊）。
 - **多机防互踢提醒**：如果你已经在另一台常开的 Windows 电脑上登录了同一批主力云端账号并开着叠号，**不建议在 MacBook 上再同时挂同一批号**（容易触发会话互踢或平台风控）；直接在 MacBook 的 Orca 里调用主控电脑的总枢纽 Bot 即可。只有当你打算把主控迁到 Mac，或使用不同账号组时，再在 Mac 上装叠号。
 - **防休眠提醒（仅模式 B 服务器）**：如果拿 MacBook/Mac mini 长期跑模式 B 服务端，建议关闭自动休眠或使用 `caffeinate -s` / 系统设置「接通电源时防止自动休眠」。

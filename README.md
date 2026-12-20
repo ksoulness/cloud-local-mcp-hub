@@ -26,7 +26,7 @@
 | 方案组合 | 你能获得的效果 | 适合人群 |
 | :--- | :--- | :--- |
 | **不装叠号（仅本仓库）** | ✅ 云端 AI 主动写结果到本地（30 秒自动拉回 Orca/脚本）；✅ 本地 `--reply` 写回执/定向留单给云端 AI 读；✅ 多台电脑 Tailnet 互通；⚠️ 想主动唤醒网页 AI 需切回网页/App 或用官方 API | 追求极简零依赖、以异步回传/定时盯梢或自有设备互联为主 |
-| **装叠号（推荐 v0.9.4+，本地独占）** | 在上述全部能力基础上，✅ 本地一个 Orca 窗口直接点名提问（`Dot：` / `Muse：` / `Hark：` / `Gemini：`）；✅ 一键多 AI / `全体：` 并发对比（`v0.9.4+` 加固并发锁与多平台流式恢复）；✅ 内置可选本地桥接 [`deploy/diehao-bridge/diehao_mcp.py`](deploy/diehao-bridge/diehao_mcp.py)（单发与广播双路支持 Muse `sideChatTitle` 且支持 `diehao.env` 热配置免重启）；✅ 纯原文透传去模板前缀 | 同时重度使用多家网页版 AI，想要“主动点名 + 异步回传”完整体验 |
+| **装叠号（推荐 v0.9.4+，本地独占）** | 在上述全部能力基础上，✅ 本地一个 Orca 窗口直接点名提问（`Dot：` / `Muse：` / `Hark：` / `Gemini：`）；✅ 一键多 AI / `全体：` 并发对比（`v0.9.4+` 加固并发锁与多平台流式恢复；注：截至 2026-12-20 上游 `v0.9.5` 尚未合并 Gemini Agent 与 Today AI 原生适配，这两家统一走本仓库远程 MCP 过渡轨）；✅ 内置可选本地桥接 [`deploy/diehao-bridge/diehao_mcp.py`](deploy/diehao-bridge/diehao_mcp.py)（单发与广播双路支持 Muse `sideChatTitle` 且支持 `diehao.env` 热配置免重启）；✅ 纯原文透传去模板前缀 | 同时重度使用多家网页版 AI，想要“主动点名 + 异步回传”完整体验 |
 
 > 安全红线：即使安装叠号，也**永久本地独占、绝不挂入云端 Hub、绝不允许云端来信自动触发叠号出站**；手机端建议直接通过 Orca 远程调用电脑总枢纽，**无需自建叠号同步服务器**。若主机同时装有具备本机控权能力的云端 AI 桌面版（如 Muse 桌面版），请遵循单执行权与防间接提示词注入边界（详见 [docs/architecture.md](docs/architecture.md)）。  
 > 详细对比、叠号能力边界（原生协议号 / API·CLI 成员 vs 自定义网页站点）与两套用法步骤见：[docs/usage-and-diehao.md](docs/usage-and-diehao.md)。
@@ -140,13 +140,13 @@ clhub setup \
 
 ### 3. 按你的场景选择部署指南
 
-- **多 Bot 跨协作（`@cloud-hub`）、云端 Agent 档案分派与定时任务双轨指南**：详见 [docs/multi-bot-orchestration.md](docs/multi-bot-orchestration.md)（模板：[agent-roster.example.md](deploy/orca-templates/agent-roster.example.md)）
+- **多 Bot 跨协作（`@cloud-hub`）、Hub 纯中转结项模式、双侧 0-token 感知与定时避坑指南**：详见 [docs/multi-bot-orchestration.md](docs/multi-bot-orchestration.md)（模板：[agent-roster.example.md](deploy/orca-templates/agent-roster.example.md)）
 - **Orca 新增 Bot 部署、单 Bot vs 一 Bot 一 Agent 与派活指南**：详见 [docs/orca-bot-deployment.md](docs/orca-bot-deployment.md)
 - **有叠号 vs 无叠号详细用法与对比**：详见 [docs/usage-and-diehao.md](docs/usage-and-diehao.md)
 - **macOS 完整部署与 LaunchAgent 保活指南（Apple Silicon / Intel）**：详见 [docs/deploy-macos.md](docs/deploy-macos.md)
 - **模式 A（自建云端 VPS + Cloudflare Tunnel）**：详见 [docs/deploy-self-hosted-vps.md](docs/deploy-self-hosted-vps.md)
 - **模式 B（本地电脑直挂服务器 + Tailnet 互联）**：详见 [docs/deploy-local-tailnet.md](docs/deploy-local-tailnet.md)
-- **云端 AI 客户端接入（OAuth 2.1 / `/mcp/notes` / 受限 Bearer REST）**：详见 [docs/client-onboarding.md](docs/client-onboarding.md)
+- **云端 AI 客户端接入（OAuth 2.1 / `/mcp/notes` / Today AI / 受限 Bearer REST）**：详见 [docs/client-onboarding.md](docs/client-onboarding.md)
 - **安全架构、桌面控权边界与只写不读加密投递箱模式**：详见 [docs/architecture.md](docs/architecture.md)
 
 ### 4. 一键验真网关默认拒绝策略

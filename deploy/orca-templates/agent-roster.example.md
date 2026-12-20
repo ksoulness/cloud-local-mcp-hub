@@ -9,7 +9,8 @@
 | **Agent-Task（如 Cue）** | 云端按任务启停沙箱 | 叠号原生 + `/mcp/notes` 受限 Header | 每日刷新积分 | 独立云端执行任务、日刷消化 | ⚠️ 偏按需单次任务 |
 | **Agent-Watch（如云沙箱助手）** | 云端 Linux VM（含 cron） | 叠号原生 + `/v1/collab/posts` 受限 Bearer | 低频异步 | 空轮静默盯梢，命中带证据回板 | ✅ 云端 cron + 本机 0-token 拉取 |
 | **Agent-Deep（如 Hark）** | 云端单主线会话 | 仅叠号原生下行直连（不接外部板） | 月限额较紧 | 深度调研、长文/英文草稿 | ❌ 不用于轮询 |
-| **Agent-Fast（如 Gemini）** | 本地快轨 / 网页端 OAuth | 本地子代理快轨 + 网页端 `/mcp` OAuth 2.1 上行 | 充裕 | 快速复核、生态检索 | ❌ 按需点名或 Orca 定时 |
+| **Agent-Fast（如 Gemini Agent）** | 托管临时沙箱（UTC-5 会话时区）+ 本地快轨 | `/mcp` OAuth 2.1 双向通（叠号未原生适配前走远程 MCP 过渡轨） | 充裕 | 生态联动、多模态/报告、实时检索 | ✅ 平台周期 Cron / 邮件条件触发（忌高频空轮） |
+| **Agent-Workspace（如 Today AI）** | 每轮干净临时 VM（默认 UTC + 平台工作区持久存储） | `/mcp/notes` Streamable HTTP + 静态受限 Bearer（叠号未原生适配前走过渡轨） | 按平台套餐 | 独立沙箱脚本/整理与工作区沉淀 | ✅ 平台定时/事件触发（忌 5–15 分钟完整 LLM 空轮） |
 
 ## 默认分派原则
 

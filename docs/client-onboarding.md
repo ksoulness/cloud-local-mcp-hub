@@ -21,6 +21,21 @@
   - 返回体自动清洗，仅返回 `{saved, note_id, topic, created_at}`（不暴露内部调度字段）
 - **鉴权方式**：支持 OAuth 2.1，也支持 `Authorization: Bearer <scoped_client_token>`（来自 `client_tokens.json`）。
 
+### 2.1 实战案例：`Today AI` 接入 `/mcp/notes` 步骤与避坑清单
+
+`Today AI` 支持通过 **Streamable HTTP + 静态 Bearer Header** 直接接入本仓库 `/mcp/notes`（暴露简洁的 `personal_notes` 工具）：
+
+1. **服务端签发独立 Token**：在服务端 `client_tokens.json` 中为 `today` 新增一条独立受限凭据（`read_only: false`，严禁复用上游主 Token），重启 `guard.py` 生效；同时在本机 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` 加入 `bearer:today`。
+2. **平台受保护配置页挂载 MCP**：在 `Today AI` 的自定义 MCP 连接器配置中，将凭据存放在平台受保护配置页：
+   - **Transport**：Streamable HTTP
+   - **URL**：`https://<你的域名>/mcp/notes`
+   - **Header**：`Authorization: Bearer <scoped_client_token>`
+3. **4 条实测避坑（强烈建议提前规避）**：
+   - **首次配置后须新开对话刷新工具表**：连接器保存并显示 `available` 后，当前已有会话通常不会刷新 `tools/list`；请**新建下一轮对话**再调用 `personal_notes`。
+   - **容器默认时钟为 UTC**：云端执行容器默认使用 UTC 时钟，涉及日期检索或定时触发时，务必在提示词或脚本中显式指定本地时区（如 `Asia/Shanghai`）。
+   - **本机 MITM 代理兼容**：该沙箱环境默认挂载本机 MITM 代理，拉取 GitHub / Cloudflare / PyPI 等外部源时建议直连绕过代理变量；如在沙箱内运行无头 Chromium，需传入 `--no-proxy-server` 或 `--ignore-certificate-errors`。
+   - **干净临时 VM 与持久化边界**：每轮会话都是干净的临时容器，不要把状态留在容器临时路径；跨轮持久文件请只存放在平台工作区存储，或直接通过 `personal_notes` 外置到本枢纽。
+
 ## 3. 云端沙箱受限 REST 通道（`POST /v1/collab/posts`）
 
 适用无自定义 MCP 入口、但具备 Linux 沙箱的云端 AI：
@@ -39,7 +54,7 @@
 
 ## 4. 无原生推送客户端的下行唤醒三阶过渡架构（以托管云端 Agent 为例）
 
-MCP 协议解决的是「云端 AI 主动读写你的服务」（上行/拉取），服务端本身**无法主动向休眠中的网页客户端发起推送**。对于具备托管临时沙箱、已通 `/mcp` OAuth 2.1 但暂无本地协议桥接客户端的云端 AI（例如 Gemini Agent 等），推荐按以下三阶过渡方案落地：
+MCP 协议解决的是「云端 AI 主动读写你的服务」（上行/拉取），服务端本身**无法主动向休眠中的网页客户端发起推送**。对于具备托管临时沙箱、已通 `/mcp`（OAuth 2.1）或 `/mcp/notes`（静态 Bearer）但暂无本地协议桥接客户端的云端 AI（例如 **Gemini Agent**、**Today AI** 等），推荐按以下三阶过渡方案落地（同时配合 [docs/multi-bot-orchestration.md](multi-bot-orchestration.md) 的「双侧 0-token 感知架构」，避免高频完整 LLM 空轮烧额度）：
 
 1. **第一阶 · 利用客户端自带定时读板（低频优先 · 已实测闭环验真）**：
    - 在云端 Agent 内配置周期性定时任务（例如每 6 小时自动读一次目标 thread 的新帖并处理写回）。
