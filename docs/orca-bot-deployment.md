@@ -11,13 +11,13 @@
 
 | 对比维度 | 模式 1：单 Bot 聚合多 Agent（总枢纽 · 默认推荐） | 模式 2：一 Bot 一 Agent（专职独立 Bot） |
 | :--- | :--- | :--- |
-| **Bot 数量** | **1 个**总枢纽 Bot（如 `bot:cloud-hub` / `bot:云地互通台`） | **每个重点云端 AI 建 1 个**（如 `bot:muse-hub`、`bot:dot-hub`、`bot:xiaodou-hub`） |
+| **Bot 数量** | **1 个**总枢纽 Bot（如 `bot:hub`） | **每个重点云端 AI 建 1 个**（如 `bot:muse-hub`、`bot:dot-hub`、`bot:xiaodou-hub`） |
 | **适合场景** | 个人主力控台、经常让多家 AI **并发对比/交叉复核**、不想在多个 Bot 间切换 | 某个云端 AI 有**长期独立上下文/记忆**、希望通知与职责强隔离、想在 Orca 里直接进对应 Bot 对话 |
-| **上行路由机制** | `sync.env` 只配 `CLHUB_ORCA_BOT=bot:cloud-hub`，全部云端来信统一送达 | **仍然只跑 1 个 `puller.py`**，在 `sync.env` 加一行 `CLHUB_ORCA_BOT_ROUTES=muse=bot:muse-hub,dot=bot:dot-hub,xiaodou=bot:xiaodou-hub`，按来源自动分流 |
+| **上行路由机制** | `sync.env` 只配 `CLHUB_ORCA_BOT=bot:hub`，全部云端来信统一送达 | **仍然只跑 1 个 `puller.py`**，在 `sync.env` 加一行 `CLHUB_ORCA_BOT_ROUTES=muse=bot:muse-hub,dot=bot:dot-hub,xiaodou=bot:xiaodou-hub`，按来源自动分流 |
 | **多 AI 并发对比** | ✅ 在同一窗口发 `Muse+Dot：` 或 `全体：` 一次拿到全部回复 | 需逐个去对应 Bot 发，或额外再留一个总枢纽 Bot 做汇总（**混合模式**） |
 | **维护成本** | 最低（1 份 `SOUL.md`） | 中等（每个 Bot 1 份模板化的 `SOUL.md`） |
 
-> **进阶小技巧（混合模式）**：你可以给最重度、长记忆的主大脑建 1 个独立 Bot（如 `bot:muse-hub`），其余全部归入兜底总枢纽 `bot:cloud-hub`——只需把 `CLHUB_ORCA_BOT=bot:cloud-hub` 与 `CLHUB_ORCA_BOT_ROUTES=muse=bot:muse-hub` 写进同一份 `sync.env` 即可！
+> **进阶小技巧（混合模式）**：你可以给最重度、长记忆的主大脑建 1 个独立 Bot（如 `bot:muse-hub`），其余全部归入兜底总枢纽 `bot:hub`——只需把 `CLHUB_ORCA_BOT=bot:hub` 与 `CLHUB_ORCA_BOT_ROUTES=muse=bot:muse-hub` 写进同一份 `sync.env` 即可！
 
 ---
 
@@ -28,7 +28,7 @@
 在 Orca 桌面端点击 **New Bot**（或使用 Orca CLI）：
 
 - **若选模式 1（单 Bot 总枢纽）**：
-  - 名称：`cloud-hub`（或自定义中文名如 `云地互通台`）
+  - 名称：`hub`
   - 用途：`本地 Orca 与全部云端 AI 的双向互通总枢纽，负责接收云端回传、派发单/多 Agent 任务并汇总对比。`
 - **若选模式 2（一 Bot 一 Agent）**：
   - 分别为每个需要独立上下文的云端 AI 建一个 Bot，例如：
@@ -65,7 +65,7 @@ Orca 创建 Bot 后会在 `~/.orca/bots/<bot-dir>/SOUL.md` 生成人设文件，
     --role local-tailnet \
     --bot-topology single-hub \
     --delivery-mode orca \
-    --orca-bot "bot:cloud-hub"
+    --orca-bot "bot:hub"
   ```
 - **模式 2（一 Bot 一 Agent）**：
   ```bash
@@ -73,7 +73,7 @@ Orca 创建 Bot 后会在 `~/.orca/bots/<bot-dir>/SOUL.md` 生成人设文件，
     --role local-tailnet \
     --bot-topology per-agent \
     --delivery-mode orca \
-    --orca-bot "bot:cloud-hub" \
+    --orca-bot "bot:hub" \
     --orca-bot-routes "muse=bot:muse-hub,dot=bot:dot-hub,xiaodou=bot:xiaodou-hub,cue=bot:cue-hub"
   ```
 

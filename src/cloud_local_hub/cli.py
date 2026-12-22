@@ -221,7 +221,7 @@ def _cmd_init_tokens(args: argparse.Namespace) -> int:
             board_id=args.board_id,
             clients=list(args.clients),
             delivery_mode="orca",
-            orca_bot="bot:local-hub",
+            orca_bot="bot:hub",
             delivery_cmd="",
             allow_tailnet_bind=False,
             force=args.force,
@@ -329,9 +329,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     next_commands = [
         "交互式一键向导：clhub setup",
         "或 AI 助手确认上述 3 项后直接非交互执行（示例 · 模式 B 本地直挂 + 内置后端）："
-        " clhub setup --role local-tailnet --tailnet-mode funnel --backend builtin --delivery-mode orca --orca-bot bot:local-hub",
+        " clhub setup --role local-tailnet --tailnet-mode funnel --backend builtin --delivery-mode orca --orca-bot bot:hub",
         "或仅作第二台电脑客户端连已有 VPS："
-        " clhub setup --role client --base-url https://hub.example.com --delivery-mode orca --orca-bot bot:local-hub",
+        " clhub setup --role client --base-url https://hub.example.com --delivery-mode orca --orca-bot bot:hub",
     ]
 
     report = {
@@ -591,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
     p_setup.add_argument("--board-id", default="cloud-local-hub-v1", help="Unique board instance ID")
     p_setup.add_argument("--delivery-mode", choices=["orca", "command", "stdout"], default="orca", help="Local delivery mode")
     p_setup.add_argument("--bot-topology", choices=["single-hub", "per-agent"], default="single-hub", help="Orca bot topology: one hub bot vs one bot per cloud agent")
-    p_setup.add_argument("--orca-bot", default="bot:local-hub", help="Default/fallback Orca bot name when delivery-mode=orca")
+    p_setup.add_argument("--orca-bot", default="bot:hub", help="Default/fallback Orca bot name when delivery-mode=orca")
     p_setup.add_argument("--orca-bot-routes", default="", help="Optional per-agent routes, e.g. muse=bot:muse-hub,dot=bot:dot-hub")
     p_setup.add_argument("--delivery-cmd", default="", help="Custom handler command when delivery-mode=command")
     p_setup.add_argument("--clients", nargs="*", default=["agent-a"], help="Scoped Bearer client names to provision")

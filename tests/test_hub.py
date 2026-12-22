@@ -444,7 +444,7 @@ class PullerPaginationAndDedupTests(unittest.TestCase):
                 board_instance_id="test-board-v1",
                 to_authors=frozenset({"local", "hub"}),
                 trusted_principals=frozenset({"oauth:agent-a", "bearer:agent-b"}),
-                orca_bot="bot:local-hub",
+                orca_bot="bot:hub",
                 state_db=db_path,
                 delivery_mode="stdout",
                 page_limit=100,
@@ -591,7 +591,7 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
                 board_instance_id="b1",
                 to_authors=frozenset({"local"}),
                 trusted_principals=frozenset({"oauth:fam_muse", "bearer:xiaodou", "oauth:fam_other"}),
-                orca_bot="bot:cloud-hub",
+                orca_bot="bot:hub",
                 state_db=Path(tmp) / "s.db",
                 orca_bot_routes={
                     "oauth:fam_muse": "bot:muse-hub",
@@ -608,7 +608,7 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
             )
             self.assertEqual(
                 cfg.resolve_target_bot({"principal_id": "oauth:fam_other", "author": "other"}),
-                "bot:cloud-hub",
+                "bot:hub",
             )
 
     def test_full_e2e_builtin_backend_guard_notes_and_puller(self) -> None:
@@ -640,7 +640,7 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
                     board_instance_id="e2e-builtin-v1",
                     to_authors=frozenset({"local"}),
                     trusted_principals=frozenset({"bearer:agent-a"}),
-                    orca_bot="bot:local-hub",
+                    orca_bot="bot:hub",
                     state_db=puller_db,
                     delivery_mode="stdout",
                 )
@@ -689,7 +689,7 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
                 to_authors=frozenset({"local"}),
                 trusted_principals=frozenset({"oauth:fam_trusted"}),
                 allow_empty_to_principals=frozenset({"oauth:fam_trusted"}),
-                orca_bot="bot:local-hub",
+                orca_bot="bot:hub",
                 state_db=db,
                 delivery_mode="stdout",
             )
@@ -718,7 +718,7 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
                 board_instance_id="b1",
                 to_authors=frozenset({"local"}),
                 trusted_principals=frozenset({"oauth:fam_a"}),
-                orca_bot="bot:local-hub",
+                orca_bot="bot:hub",
                 state_db=db,
                 alert_bot="bot:ops",
                 alert_threshold=3,
@@ -763,7 +763,7 @@ class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):
                 board_id="local-bearer-test",
                 clients=["agent-a"],
                 delivery_mode="stdout",
-                orca_bot="bot:local-hub",
+                orca_bot="bot:hub",
                 delivery_cmd="",
                 allow_tailnet_bind=False,
                 force=True,

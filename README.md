@@ -124,7 +124,7 @@ clhub setup \
   --tailnet-mode funnel \
   --backend builtin \
   --delivery-mode orca \
-  --orca-bot bot:local-hub \
+  --orca-bot bot:hub \
   --clients agent-a
 
 # 示例 B：第二台电脑只做客户端，连已有 VPS（不需要装后端和网关）
@@ -132,7 +132,7 @@ clhub setup \
   --role client \
   --base-url https://hub.example.com \
   --delivery-mode orca \
-  --orca-bot bot:local-hub
+  --orca-bot bot:hub
 ```
 
 > **关于上游后端二选一**：
@@ -141,7 +141,7 @@ clhub setup \
 
 ### 3. 按你的场景选择部署指南
 
-- **多 Bot 跨协作（`@cloud-hub`）、Hub 纯中转结项模式、双侧 0-token 感知与定时避坑指南**：详见 [docs/multi-bot-orchestration.md](docs/multi-bot-orchestration.md)（模板：[agent-roster.example.md](deploy/orca-templates/agent-roster.example.md)）
+- **多 Bot 跨协作（`@hub`）、Hub 纯中转结项模式、双侧 0-token 感知与定时避坑指南**：详见 [docs/multi-bot-orchestration.md](docs/multi-bot-orchestration.md)（模板：[agent-roster.example.md](deploy/orca-templates/agent-roster.example.md)）
 - **Orca 新增 Bot 部署、单 Bot vs 一 Bot 一 Agent 与派活指南**：详见 [docs/orca-bot-deployment.md](docs/orca-bot-deployment.md)
 - **有叠号 vs 无叠号详细用法与对比**：详见 [docs/usage-and-diehao.md](docs/usage-and-diehao.md)
 - **macOS 完整部署与 LaunchAgent 保活指南（Apple Silicon / Intel）**：详见 [docs/deploy-macos.md](docs/deploy-macos.md)

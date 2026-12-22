@@ -39,7 +39,7 @@ clhub setup \
   --role client \
   --base-url https://hub.example.com \
   --delivery-mode orca \
-  --orca-bot bot:local-hub
+  --orca-bot bot:hub
 
 # 2) 编辑 ~/.cloud-local-hub/sync.env：
 #    - 将 CLHUB_SYNC_TOKEN 替换为服务端的 GUARD_SYNC_TOKEN
@@ -65,7 +65,7 @@ clhub setup \
   --tailnet-mode funnel \
   --backend builtin \
   --delivery-mode orca \
-  --orca-bot bot:local-hub \
+  --orca-bot bot:hub \
   --clients agent-a
 
 # 2) 方式一：前台调试启动（先开终端 1 跑后端，再开终端 2 跑网关）
