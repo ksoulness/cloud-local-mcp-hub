@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cloud-local-mcp-hub"
-version = "1.10.0"
+version = "1.10.1"
 description = "Default-deny bidirectional MCP & REST hub bridging cloud AI agents and local workstations (VPS + Cloudflare Tunnel or Local PC + Tailnet)."
 readme = "README.md"
 license = { text = "MIT" }

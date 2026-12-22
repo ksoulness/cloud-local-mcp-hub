@@ -495,7 +495,14 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     bind_host = "127.0.0.1"
     allow_tailnet = False
     if role == "local-tailnet" and tailnet_mode == "tailnet-ip":
-        bind_host = ts["ipv4"] if ts.get("ipv4") else "100.64.0.10"
+        if not ts.get("ipv4"):
+            print(
+                "无法自动探测本机 Tailscale IPv4（`tailscale ip -4` 无输出）。请确认 Tailscale 在线后重试，"
+                "或改用 --tailnet-mode serve/funnel；严禁把别台机器的 Tailnet 地址硬写进 guard.env。",
+                file=sys.stderr,
+            )
+            return 2
+        bind_host = ts["ipv4"]
         allow_tailnet = True
 
     try:

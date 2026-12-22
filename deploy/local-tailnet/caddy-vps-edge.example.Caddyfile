@@ -4,7 +4,7 @@
 
 hub.example.com {
     encode zstd gzip
-    reverse_proxy http://100.64.0.10:8789 {
+    reverse_proxy http://100.x.y.z:8789 {
         flush_interval -1
         header_up Host {host}
         header_up X-Forwarded-Proto https

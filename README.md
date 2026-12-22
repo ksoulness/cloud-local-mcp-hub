@@ -16,6 +16,7 @@
   - `/v1/collab/posts`：面向云端 Linux 沙箱的受限 REST 通道（独立 `bearer:<name>` 凭据，绝不暴露上游主密钥）。
 - **0-Token 本地出站拉取器（`puller.py`）**：纯 Python 3.11+ 标准库，本地主动拉取、SQLite WAL `(board_instance_id, seq)` 持久去重、`next_since_seq` 全量翻页（>200 条安全）、`to_author`（默认含 `local-bearer` / `mac` + 可选白名单放行空 `to_author`）+ `principal_id` 双重校验、连续失败去重告警，支持投递到 **Orca Bot / 自定义命令 / stdout**，并附带 **Windows 计划任务**（[`install-puller-task.ps1`](deploy/windows/install-puller-task.ps1)）与 **macOS LaunchAgent**（[`install-puller-launchd.sh`](deploy/macos/install-puller-launchd.sh) / [`install-server-launchd.sh`](deploy/macos/install-server-launchd.sh)）脱离宿主进程树保活脚本。
 - **安全隔离底线**：云端入站消息仅转元数据与短摘要，不自动触发高危操作或循环出站。
+- **占位符与脱敏铁律**：仓库里所有示例地址一律用占位符（`hub.example.com`、`100.x.y.z`、`<host>.<tailnet>.ts.net`、`REPLACE_WITH_...`）——**严禁把任何真实机器地址 / Tailnet IP / 主机名 / 凭据写进代码或文档**。`clhub setup` 在 `--tailnet-mode tailnet-ip` 下若探测不到本机 Tailscale IPv4 会直接报错退出，绝不回落到某个写死的固定地址，避免把别人的地址配到你的机器上。
 
 ---
 

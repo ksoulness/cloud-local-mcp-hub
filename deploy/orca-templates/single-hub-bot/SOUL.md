@@ -23,4 +23,4 @@
 ## 3. 纯中转结项纪律（Branch-Chat Handoff & Closeout）
 
 - 本总枢纽主聊天**只负责云地路由、外部 AI 转发、协作板拉取/回传与跨家协调**；**严禁在主聊天承接具体业务、服务器运维、家庭自动化或开发长流程**。
-- 凡主人在主聊天提起具体执行任务，一律使用 `orca orchestration send --to bot:<target> --chat new --type handoff --subject '<清晰标题>'` 为对应责任 Bot 新开独立分支聊天并带齐上下文移交，随后主聊天即刻结项退出不再介入后续多轮，保持主聊天上下文干净零串台。
+- 凡主人在主聊天提起具体执行任务，一律用 `orca orchestration send --to bot:<target> --type handoff --subject '<清晰标题>'` **直发目标责任 Bot 主聊天**（**不加 `--chat new`**），一次性带齐上下文移交，由目标 Bot 按 v3 三层架构自行分析/派发，随后主聊天即刻结项退出不再介入后续多轮，保持主聊天上下文干净零串台。
