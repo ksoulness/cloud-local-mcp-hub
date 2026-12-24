@@ -18,7 +18,7 @@
 | `board_id` | `hub-main-v1` | `hub-friend-a-v1` |
 | `client_tokens.json` | 主站那份 | 该朋友自己一份（只签他在用的客户端） |
 | `TASK_GATEWAY_TOKEN` | 主站主令牌 | 每个朋友实例**各自独立**的主令牌 |
-| 内网与密码库 | 你自己的机器、你自己的密码库 | **零内网、零密码库暴露**：朋友电脑**不入管理员 Tailnet、绝不连管理员电脑或 NAS 密码库**（自建 Vaultwarden 等）；交接文案严禁出现密码库 / NAS / Tailnet / 源站信息 |
+| 内网与密码库 | 你自己的机器、你自己的密码管理器（如 Bitwarden / 1Password / KeePass 等） | **零内网、零密码库暴露**：朋友电脑**不入管理员 Tailnet、绝不连管理员电脑或 NAS 密码库**（你的密码管理器，如 Bitwarden / 1Password / KeePass 等）；交接文案严禁出现密码库 / NAS / Tailnet / 源站信息 |
 | 交付方式 | 自己在自己机器上配 | 管理员在**自己密码库**留存备查，**直接私下把明文隔离受限 Bearer + `SHA256[:16]` 指纹发给朋友**填写；若朋友含 OAuth 2.1 客户端（或为免返工），服务端**直接部署独立隔离的 `gembridge-<friend>`**（`ALLOW_SHELL=0`、`BUILTIN_MEMORY=0`、`MemoryMax=128M`），授权时现签 **5 分钟一次性配对码**发给朋友 |
 | 朋友侧要做的 | — | ① 把 MCP 入口改成固定地址 `https://friend-a.example.com/mcp/notes`；② 更新**朋友自己电脑**的 `sync.env`（`CLHUB_BASE_URL` / `CLHUB_SYNC_TOKEN` / `CLHUB_TRUSTED_PRINCIPALS`）并**重启 puller**；③ 停掉旧的 `pinggy` 等每小时续期隧道（迁移步骤见 §5.3） |
 
@@ -63,7 +63,7 @@ flowchart LR
 ### 隔离底线（写死，不随需求放宽）
 
 - **朋友不入 Tailnet**：朋友设备不加入你的 Tailnet，不存在任何 `100.x.y.z` 路由可从朋友侧摸到你的机器。
-- **不连宿主机密码库 / NAS**：不给朋友任何密码库条目（自建 Vaultwarden 等）或 NAS 入口，也不把任何宿主机凭据写进交接文案。
+- **不连宿主机密码库 / NAS**：不给朋友任何密码库条目（你的密码管理器，如 Bitwarden / 1Password / KeePass 等）或 NAS 入口，也不把任何宿主机凭据写进交接文案。
 - **零共享凭据**：实例之间不共享 `client_tokens.json`、不共享 SQLite 数据库、不共享 `TASK_GATEWAY_TOKEN`、不共享工作区与 `board_id`。
 - **公网只出唯一入口**：朋友侧只看到 `https://friend-a.example.com`，看不到源站 IP / 端口 / 用户 / 目录 / 隧道 UUID。
 

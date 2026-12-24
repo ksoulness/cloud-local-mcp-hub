@@ -6,7 +6,7 @@
 
 ```bash
 # 1) 克隆本仓库并创建虚拟环境
-git clone https://github.com/ksoulness/cloud-local-mcp-hub.git ~/cloud-local-mcp-hub
+git clone https://github.com/REPLACE_WITH_YOUR_GITHUB_ACCOUNT/cloud-local-mcp-hub.git ~/cloud-local-mcp-hub
 cd ~/cloud-local-mcp-hub
 python3 -m venv .venv
 .venv/bin/pip install -e .

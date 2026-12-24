@@ -9,6 +9,8 @@
 
 同一套 `cloud-local-mcp-hub`，三种完全不同的用法。**先对号入座再动手**——三者的入口、要改的文件、隔离级别都不一样，混着做必踩坑：
 
+> 名词速查：文中的「**叠号**」指本地桌面端应用 Diehao 及其 Browser Bridge 通道（场景一才需要装它；场景二 / 场景三完全不依赖叠号）。「**主站**」指你自己部署的 `https://hub.example.com`。
+
 | # | 场景 | 跑在哪 | 入口 / 通道 | 必须动的东西 | 完整章节 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **一** | **自用 · 本地叠号新增/管理 AI 账号**（下行通道） | 你自己这台电脑 + 叠号桌面端 | 本地叠号 Browser Bridge（`diehao` MCP，stdio），**永久本地独占、绝不挂云端 Hub** | 只需在叠号里登录并确认账号 `authenticated`、刷新账号列表 | [docs/usage-and-diehao.md](docs/usage-and-diehao.md) |
@@ -106,10 +108,20 @@ flowchart LR
 
 ## 快速开始
 
+> **外部读者 5 步从零路线**（第一次接触本仓库、要把整套东西跑在**你自己的域名 + 你自己的 VPS 或本机**上，按这个顺序走）：
+>
+> 1. **安装 + 自检**：`git clone` → `pip install -e .` → `clhub doctor`（下文「1. 安装」「2. 安装后立刻运行诊断与引导向导」；`doctor` 不需要任何参数，会列出缺失项与需要你确认的 3 个选择题）。
+> 2. **定主站形态并生成配置**：二选一——**自建 VPS + Cloudflare Tunnel**（[docs/deploy-self-hosted-vps.md](docs/deploy-self-hosted-vps.md)），或**本机直挂 + Tailnet**（[docs/deploy-local-tailnet.md](docs/deploy-local-tailnet.md)）；用 `clhub setup --role ...` 生成 `guard.env` / `sync.env` / `client_tokens.json`（下文「2.」的示例命令）。
+> 3. **起网关与本地拉取器并验真**：启动 `guard`（+ 你的后端）与 `puller.py --daemon`，`clhub health --base-url https://hub.example.com` 五项全绿即通（下文「4. 一键验真网关默认拒绝策略」「5. 初始化基线并启动本地拉取器」）。
+> 4. **按场景二给云端 AI 签凭据**：路线 A 静态 Bearer（优先）或路线 B OAuth 2.1 DCR + 5 分钟一次性配对码，客户端矩阵表与验收见 [docs/client-onboarding.md](docs/client-onboarding.md)。
+> 5. **可选扩展**：**场景一**本地叠号下行点名 [docs/usage-and-diehao.md](docs/usage-and-diehao.md)；**场景三**给朋友开物理隔离的子域实例 [docs/multi-tenant-friend-hosting.md](docs/multi-tenant-friend-hosting.md)。
+>
+> 全文地址一律是占位符（`hub.example.com`、`friend-a.example.com`、`100.x.y.z`），换成你自己的域名 / 你自己的机器即可；部署角色里的「你」都是指自己动手的这位管理员。
+
 ### 1. 安装（Python 3.11+）
 
 ```bash
-git clone https://github.com/ksoulness/cloud-local-mcp-hub.git
+git clone https://github.com/REPLACE_WITH_YOUR_GITHUB_ACCOUNT/cloud-local-mcp-hub.git
 cd cloud-local-mcp-hub
 python -m venv .venv
 # Linux / macOS:

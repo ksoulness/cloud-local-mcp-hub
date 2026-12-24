@@ -13,7 +13,7 @@ macOS 系统自带的 `/usr/bin/python3`（Xcode CLT）通常版本偏旧（3.9�
 brew install python@3.12
 
 # 克隆并安装到独立虚拟环境
-git clone https://github.com/ksoulness/cloud-local-mcp-hub.git ~/cloud-local-mcp-hub
+git clone https://github.com/REPLACE_WITH_YOUR_GITHUB_ACCOUNT/cloud-local-mcp-hub.git ~/cloud-local-mcp-hub
 cd ~/cloud-local-mcp-hub
 python3.12 -m venv .venv
 source .venv/bin/activate

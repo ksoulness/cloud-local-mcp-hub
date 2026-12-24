@@ -35,7 +35,7 @@
 
 ### 1.4 不在叠号里的云端 Agent：不绕叠号，直接走场景二
 
-**Gemini Agent**、**Gemini 网页版自定义应用**、**Today AI（柚子）** 及其他仅网页端的 Agent 截至 2026-12-20 上游尚未原生适配，**不走叠号**——直接按 [docs/client-onboarding.md](client-onboarding.md) 的场景二在自用主站挂 `/mcp/notes`，再用客户端自带定时读板 + 本地 `puller.py` 闭环。
+**Gemini Agent**、**Gemini 网页版自定义应用**、**Today AI** 及其他仅网页端的 Agent 截至 2026-12-20 上游尚未原生适配，**不走叠号**——直接按 [docs/client-onboarding.md](client-onboarding.md) 的场景二在自用主站挂 `/mcp/notes`，再用客户端自带定时读板 + 本地 `puller.py` 闭环。
 
 ---
 
