@@ -24,7 +24,7 @@
 
 **一句话红线**：朋友拿到的只有 `https://friend-a.example.com` 这一个 HTTPS 入口 + 给他那几条受限 Bearer；源站 IP / 端口 / 目录 / 隧道 UUID / `TASK_GATEWAY_TOKEN` / 你的密码库 / 你的 Tailnet，**一个字都不出现在交接文案里**。
 
-其余章节照旧：隔离五件套见 §1，后端选型见 §2，隧道 + Cloudflare 1010 放行 + 公网自验见 §3，OAuth 5 分钟配对码见 §4，朋友端交接模板与 puller 白名单收口见 §5（旧临时隧道迁移见 §5.3）。
+其余章节照旧：隔离五件套见 §1，后端选型见 §2，隧道 + Cloudflare 1010 放行 + 公网自验见 §3，OAuth 5 分钟配对码见 §4，朋友端交接模板与 puller 白名单收口见 §5（旧临时隧道迁移见 §5.3，从旧本机 / 旧库切到新托管子域的 puller 迁移收尾见 §5.4）。
 
 ---
 
@@ -219,6 +219,7 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 ```
 
 - 把返回的 `XXXX-YYYY` 单独发给朋友，他填进同意页即完成授权；**用一次即自动失效**，5 分钟（`ttl_sec: 300`）过期。
+- **`ttl_sec` 有硬上限 `min(300, ttl_sec)`（最多 5 分钟），且一码一次作废**：所以**不要提前预签**——等朋友已经坐在浏览器 `/oauth/authorize` 同意页前再现场现签。
 - `alias` 只用于对账标识这次配对属于哪个客户端（如 `dot`、`muse`），对应后端记录里的 `oauth:fam_<id>`。
 - 一次授权签一枚新码；码不要贴进长期聊天记录或任何文档。
 - 已经持有 `oauth:fam_*` 授权族（且 access token 未失效）的客户端**不需要**再配对；只有全新客户端 / 重新授权才要。
@@ -283,6 +284,13 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 
 迁移完的验收：`clhub health --base-url https://friend-a.example.com` 全绿，加上 §3.3 的 4 步公网自验全绿（无令牌 `401`、带凭据 `initialize` 为 `200`、工具表只有 `personal_notes`、两个发现端点 `200`），才算迁移干净。
 
+### 5.4 从旧本机/旧库切到新托管子域：puller 迁移收尾
+
+把朋友（或自己）从**旧本机 / 旧库**切到**新托管子域名**时，改 `sync.env` 只是第一步，下面两件收尾不做就会踩坑：
+
+1. **切到新空库（另一套 `board_id`）前，先备份并删除旧 `puller_state.db`**（游标表），再重新 `clhub puller -- --env-file ... --init-baseline`；否则旧库留下的大游标会让新库**前 N 条帖子被整段跳过**（拉取器以为新库的 seq 已经追到旧游标之后了）。
+2. **端到端验通后，停用并禁用本机不再需要的本地 guard / gateway 计划任务或服务**（省资源，也避免客户端误指回本机旧地址）。
+
 ---
 
 ## 6. 已知兼容备忘
@@ -290,6 +298,8 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 - `clhub guard` 只放行白名单 MCP 方法（`initialize` / `notifications/initialized` / `notifications/cancelled` / `ping` / `tools/list` / `tools/call` / `resources/list` / `resources/templates/list` / `prompts/list` / `server/discover`）。部分客户端会顺带发 `notifications/roots/list_changed` 通知，被网关默认拒绝：`403 {"ok":false,"error":"method_not_allowed"}` —— **实测不影响 `personal_notes` 读写**，日志里看到可直接忽略；只有当某客户端因此报错中断时，才需要在 `guard.py` 的 `ALLOWED_MCP_METHODS` 里按需增量放行。
 - `/mcp/notes` 门面只暴露 `personal_notes`（`save` / `read` / `topics`），`tools/list` 返回体会被网关清洗成只剩这一个工具；看到工具表被裁剪是预期行为，不是故障。
 - 静态 Bearer 令牌明文只在签发那一刻出现，之后只留 `sha256[:16]` 指纹；核对「是不是另一套部署的同名客户端」时只比指纹。
+- **Gemini 网页版自定义应用 OAuth 2.1 DCR 授权被「弹回」**：点「同意并继续」后直接弹回并提示「必须关联账号才能使用此自定义应用」，且**服务端日志零 `/oauth/authorize` 请求**（不是网关 / 配对码的问题）。解法：删旧连接器重加、OAuth 客户端 ID / 密钥留空走自动 DCR、放行浏览器弹窗跳转——三步详见 [docs/client-onboarding.md](client-onboarding.md) 第 6 章第 6 条。
+- **Windows PowerShell 5.1 管道 UTF-8 BOM**：用管道把脚本文本喂给远端 `python3 -` 时，`[System.Text.Encoding]::UTF8` 默认**带 BOM**（`U+FEFF`），Python 直接 `SyntaxError`；改用无 BOM 的 `New-Object System.Text.UTF8Encoding $false`（另见 [docs/usage-and-diehao.md](usage-and-diehao.md) 第 5 章）。
 
 ---
 

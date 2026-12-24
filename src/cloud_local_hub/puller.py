@@ -93,6 +93,7 @@ class PullerConfig:
     delivery_mode: str = "orca"
     delivery_cmd: str = ""
     orca_bin: str = ""
+    orca_from: str = ""
     orca_bot_routes: dict[str, str] | None = None
     allow_empty_to_principals: frozenset[str] = frozenset()
     alert_bot: str = ""
@@ -143,6 +144,7 @@ def load_puller_config(env_file: Path | None = None) -> PullerConfig:
     delivery_mode = get("CLHUB_DELIVERY_MODE", "orca").lower() or "orca"
     delivery_cmd = get("CLHUB_DELIVERY_CMD", "")
     orca_bin = get("CLHUB_ORCA_BIN", "")
+    orca_from = get("CLHUB_ORCA_FROM", "")
     state_db = Path(get("CLHUB_STATE_DB", str(state_dir / "puller_state.db"))).expanduser()
 
     return PullerConfig(
@@ -156,6 +158,7 @@ def load_puller_config(env_file: Path | None = None) -> PullerConfig:
         delivery_mode=delivery_mode,
         delivery_cmd=delivery_cmd,
         orca_bin=orca_bin,
+        orca_from=orca_from,
         orca_bot_routes=orca_bot_routes,
         allow_empty_to_principals=allow_empty_to_principals,
         alert_bot=alert_bot,
@@ -349,7 +352,8 @@ def _http_json(
 ) -> dict[str, Any]:
     headers = {"Accept": "application/json", "User-Agent": "cloud-local-mcp-hub-puller/1.0"}
     if sync_token:
-        headers["X-Sync-Token"] = sync_token
+        headers["X-Sync-Token"] = sync_token  # builtin backend / legacy gateway
+        headers["Authorization"] = f"Bearer {sync_token}"  # hosted gateway instances only accept this
     data: bytes | None = None
     if json_body is not None:
         headers["Content-Type"] = "application/json"
@@ -424,6 +428,17 @@ def _format_event_envelope(cfg: PullerConfig, post: dict[str, Any]) -> dict[str,
     }
 
 
+def _sender_from_args(cfg: PullerConfig) -> list[str]:
+    """Explicit `--from` sender for headless runs (cron / Windows task) with no Orca handle.
+
+    Inside a live Orca agent session/terminal Orca derives the sender itself and rejects
+    an explicit `--from`, so only pass it when no session handle is present.
+    """
+    if os.environ.get("ORCA_AGENT_SESSION_ID") or os.environ.get("ORCA_TERMINAL_HANDLE"):
+        return []
+    return ["--from", cfg.orca_from] if cfg.orca_from else []
+
+
 def default_deliver(cfg: PullerConfig, post: dict[str, Any]) -> str:
     env = _format_event_envelope(cfg, post)
 
@@ -480,6 +495,7 @@ def default_deliver(cfg: PullerConfig, post: dict[str, Any]) -> str:
         "--body",
         body,
     ]
+    cmd += _sender_from_args(cfg)
     run_kwargs = {
         "capture_output": True,
         "text": True,
@@ -660,6 +676,7 @@ def default_send_alert(cfg: PullerConfig, consecutive_failures: int, error_msg: 
         "--body",
         body,
     ]
+    cmd += _sender_from_args(cfg)
     run_kwargs: dict[str, Any] = {
         "capture_output": True,
         "text": True,

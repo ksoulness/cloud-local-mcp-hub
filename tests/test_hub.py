@@ -6,6 +6,7 @@ from __future__ import annotations
 import http.client
 import http.server
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -517,6 +518,146 @@ class PullerPaginationAndDedupTests(unittest.TestCase):
             self.assertTrue((Path(tmp) / "sync.env").is_file())
             toks = json.loads((Path(tmp) / "client_tokens.json").read_text(encoding="utf-8"))
             self.assertEqual(len(toks), 2)
+
+
+class PullerAuthHeaderAndSenderFallbackTests(unittest.TestCase):
+    def test_http_json_sends_bearer_and_sync_token_headers(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_kwargs: dict[str, Any] = {
+                "base_url": "http://127.0.0.1:8789",
+                "board_instance_id": "b1",
+                "to_authors": frozenset({"local"}),
+                "trusted_principals": frozenset({"oauth:fam_a"}),
+                "orca_bot": "bot:hub",
+                "state_db": Path(tmp) / "s.db",
+            }
+            captured: list[Any] = []
+
+            class _FakeResp:
+                def __init__(self, payload: dict[str, Any]) -> None:
+                    self._payload = payload
+
+                def __enter__(self) -> "_FakeResp":
+                    return self
+
+                def __exit__(self, *_args: Any) -> bool:
+                    return False
+
+                def read(self) -> bytes:
+                    return json.dumps(self._payload).encode("utf-8")
+
+            def fake_urlopen(req: Any, timeout: float | None = None) -> _FakeResp:
+                captured.append(req)
+                return _FakeResp({"posts": [], "has_more": False})
+
+            with mock.patch("cloud_local_hub.puller.urllib.request.urlopen", fake_urlopen):
+                with_token = puller.PullerConfig(sync_token="sync-secret-token", **base_kwargs)
+                puller.fetch_posts_page(with_token, 0)
+                puller.post_collab_message(with_token, body="hello")
+                no_token = puller.PullerConfig(sync_token="", **base_kwargs)
+                puller.fetch_posts_page(no_token, 0)
+
+            self.assertEqual(len(captured), 3)
+            # With a sync token both headers are sent: builtin backend reads X-Sync-Token,
+            # hosted gateway instances only accept Authorization: Bearer.
+            for req in captured[:2]:
+                headers = {k.lower(): v for k, v in req.headers.items()}
+                self.assertEqual(headers.get("x-sync-token"), "sync-secret-token")
+                self.assertEqual(headers.get("authorization"), "Bearer sync-secret-token")
+            self.assertTrue(captured[0].full_url.startswith("http://127.0.0.1:8789/v1/collab/posts?"))
+            self.assertEqual(captured[1].full_url, "http://127.0.0.1:8789/v1/collab/posts")
+            # Empty sync token: neither header is sent.
+            bare_headers = {k.lower(): v for k, v in captured[2].headers.items()}
+            self.assertNotIn("x-sync-token", bare_headers)
+            self.assertNotIn("authorization", bare_headers)
+
+    def test_orca_from_fallback_only_outside_live_orca_session(self) -> None:
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_kwargs: dict[str, Any] = {
+                "base_url": "http://127.0.0.1:8789",
+                "sync_token": "tok",
+                "board_instance_id": "b1",
+                "to_authors": frozenset({"local"}),
+                "trusted_principals": frozenset({"oauth:fam_a"}),
+                "orca_bot": "bot:hub",
+                "state_db": Path(tmp) / "s.db",
+                "delivery_mode": "orca",
+                "alert_bot": "bot:ops",
+            }
+            post: dict[str, Any] = {
+                "seq": 7,
+                "principal_id": "oauth:fam_a",
+                "author": "agent-a",
+                "to_author": "local",
+                "thread_id": "t1",
+                "kind": "finding",
+                "body": "hello",
+            }
+            cmds: list[list[str]] = []
+
+            class _OkResult:
+                returncode = 0
+                stdout = "messageId=m1\n"
+                stderr = ""
+
+            def fake_run(cmd: list[str], **_kw: Any) -> _OkResult:
+                cmds.append(list(cmd))
+                return _OkResult()
+
+            def run_both(env_overrides: dict[str, str], orca_from: str) -> None:
+                cfg = puller.PullerConfig(orca_from=orca_from, **base_kwargs)
+                env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if k not in ("ORCA_AGENT_SESSION_ID", "ORCA_TERMINAL_HANDLE")
+                }
+                env.update(env_overrides)
+                with mock.patch.dict(os.environ, env, clear=True), mock.patch(
+                    "cloud_local_hub.puller.subprocess.run", fake_run
+                ):
+                    puller.default_deliver(cfg, post)
+                    puller.default_send_alert(cfg, 3, "boom")
+
+            # 1) Headless run (cron / Windows task): explicit --from on both orca commands.
+            run_both({}, "bot:demo")
+            self.assertEqual(len(cmds), 2)
+            for cmd in cmds:
+                self.assertEqual(cmd[-2:], ["--from", "bot:demo"], cmd)
+            self.assertEqual(cmds[0][1:4], ["orchestration", "send", "--to"])
+
+            # 2) Inside a live Orca session/terminal: never pass --from (Orca rejects it).
+            cmds.clear()
+            run_both({"ORCA_AGENT_SESSION_ID": "orca_session_id:test"}, "bot:demo")
+            self.assertEqual(len(cmds), 2)
+            for cmd in cmds:
+                self.assertNotIn("--from", cmd)
+            cmds.clear()
+            run_both({"ORCA_TERMINAL_HANDLE": "terminal-handle-test"}, "bot:demo")
+            self.assertEqual(len(cmds), 2)
+            for cmd in cmds:
+                self.assertNotIn("--from", cmd)
+
+            # 3) No CLHUB_ORCA_FROM configured: no --from even in a headless run.
+            cmds.clear()
+            run_both({}, "")
+            self.assertEqual(len(cmds), 2)
+            for cmd in cmds:
+                self.assertNotIn("--from", cmd)
+
+            # 4) CLHUB_ORCA_FROM is read from sync.env and defaults to empty (no bot name baked in).
+            clean_env = {k: v for k, v in os.environ.items() if k != "CLHUB_ORCA_FROM"}
+            env_file = Path(tmp) / "sync.env"
+            env_file.write_text("CLHUB_ORCA_FROM=bot:demo\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                self.assertEqual(puller.load_puller_config(env_file).orca_from, "bot:demo")
+            empty_file = Path(tmp) / "empty.env"
+            empty_file.write_text("CLHUB_BASE_URL=http://127.0.0.1:8789\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                self.assertEqual(puller.load_puller_config(empty_file).orca_from, "")
 
 
 class DoctorSetupAndBuiltinBackendTests(unittest.TestCase):

@@ -48,6 +48,8 @@
    ```
 
    **绝不给客户端发 `TASK_GATEWAY_TOKEN`**：它只在这条本机回环命令里出现；发给客户端的只有那串 `XXXX-YYYY`（用一次即失效）。
+
+   > **别提前预签**：服务端对 `ttl_sec` 有硬上限 `min(300, ttl_sec)`（最多 5 分钟）且**一码一次作废**——等朋友已经坐在浏览器 `/oauth/authorize` 同意页前再现场现签，别提前几分钟就把码发过去（详见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) 第 4 章）。
 3. 授权通过后让该客户端发第一条测试帖，然后看**本机 puller 日志**取这次授权对应的 `principal`（形如 `oauth:fam_xxxx`），追加进 `CLHUB_TRUSTED_PRINCIPALS` 并**重启 puller**。
 4. 已持有 `oauth:fam_*` 授权族（access token 未失效）的客户端不用再配对；只有全新客户端 / 重新授权才要现签新码。
 
@@ -171,3 +173,8 @@ MCP 协议解决的是「云端 AI 主动读写你的服务」（上行/拉取�
 5. **公网 `HTTP 403 error code: 1010`（Cloudflare Browser Integrity Check）**
    - `Python-urllib/*`、Muse 等**非浏览器 MCP 客户端**会被 Cloudflare 默认开启的 Browser Integrity Check 在边缘直接拦成 1010：响应体是 Cloudflare 页面，**VPS 日志里根本没有这条请求**——别误判成 guard 的默认拒绝。
    - 放行方式（WAF Custom Rule 对 `/mcp*`、`/.well-known/*`、`/oauth/*` 三个前缀做 `skip products=["bic"]`，建议按根域一次覆盖所有托管子域）、以及交接前必须用 `User-Agent: Python-urllib/3.12` 复验「无令牌返回 401 而不是 403 1010」的 4 步自验命令，见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) 第 3.2 / 3.3 节。
+6. **Gemini 网页版自定义应用 OAuth 2.1 DCR 授权被「弹回」（两次复现）**
+   - **现象**：Google 侧完成首次 DCR 后，若浏览器拦截弹窗或旧连接器状态卡死，点「同意并继续」会**直接弹回**并提示「**必须关联账号才能使用此自定义应用**」，且**服务端日志里零 `/oauth/authorize` 请求**——请求压根没到你的网关，别去查网关或配对码。
+   - **实测解法**：① 删掉旧连接器、重新添加；② OAuth 客户端 ID / 密钥**留空**（走自动 DCR）；③ 放行浏览器地址栏弹窗跳转（别拦弹窗）。三步做完再走一次授权即可。
+7. **Muse 换固定入口 / 换新令牌：先登记令牌，再保存连接器**
+   - Muse 改 MCP 静态 Bearer 时，须**先点它提示的「安全存储」链接把新令牌登记好，再保存 MCP 连接器**；顺序反了直接填新令牌可能保存失败（旧 token 仍生效、`401` 照旧）。
