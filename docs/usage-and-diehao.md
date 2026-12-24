@@ -113,6 +113,12 @@
 - **严禁用 Computer Use / 桌面截屏点击类技能去操作叠号前端窗口**：慢、费 token、抢焦点、容易误点；只有**首次扫码 / 新增登录账号**时才需要打开窗口。日常提问、查状态、群发一律走底层协议通道（方式 A / 方式 B，见 §2.5）。
 - 覆盖升级叠号前先退出托盘进程并备份 `accounts.db`（同上，**不打印明文**）；升级后重启托盘即可。
 
+### 2.7 排查：diehao_chat 超时 / 看似没回（MCP ~60s 上限与挂着任务）
+
+- **现象**：MCP 宿主（如 Orca）单次工具调用约 **60 秒**就超时（报 `REQUEST_TIMEOUT`）。若叠号会话挂着未结束的云浏览器任务（窗口顶部横幅 `Browser — Waiting for … [停止任务]`），`task_done` 会迟迟不来——`task_stream` 其实秒到，**对方已回复**，别误判成对方不应答，更别连环重发。
+- **桥接内置兜底**：收到流式文本后空闲 `DIEHAO_STREAM_IDLE_SEC`（默认 **12 秒**）仍无 `task_done`，就按已收到的文本返回并标 `finalizedBy: "stream_idle"`；MCP 路径的等待上限默认 **55 秒**（`DIEHAO_MCP_WAIT_CAP_SEC` 可调，CLI `--timeout` 不钳、仍可到 600）。
+- **若完全无文本**：查叠号窗口有没有挂起任务，点它的「停止任务」后即可恢复；排障时也可 `python deploy/diehao-bridge/diehao_mcp.py --status` 看账号在线。
+
 > **关于 Orca 新增 Bot 部署、单 Bot 总枢纽 vs 一 Bot 一 Agent 选型与调度指令全集**，请直接阅读专篇指南：[docs/orca-bot-deployment.md](orca-bot-deployment.md)。
 
 ---

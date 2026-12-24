@@ -132,6 +132,28 @@ def _normalize_target_key(raw: str) -> str:
     return raw.strip().lower()
 
 
+STREAM_IDLE_FINISH_SEC = 12.0   # 收到流式文本后，空闲这么久仍无 task_done 就按已收到的文本返回
+MCP_WAIT_CAP_SEC = 55.0          # Orca(等 MCP 宿主) 约 60s 就超时；MCP 路径的等待上限留 5s 余量
+
+
+def _stream_idle_finish_sec() -> float:
+    raw = os.environ.get("DIEHAO_STREAM_IDLE_SEC", "").strip()
+    try:
+        val = float(raw) if raw else STREAM_IDLE_FINISH_SEC
+    except ValueError:
+        val = STREAM_IDLE_FINISH_SEC
+    return max(1.0, min(val, 60.0))
+
+
+def _mcp_wait_cap_sec() -> float:
+    raw = os.environ.get("DIEHAO_MCP_WAIT_CAP_SEC", "").strip()
+    try:
+        val = float(raw) if raw else MCP_WAIT_CAP_SEC
+    except ValueError:
+        val = MCP_WAIT_CAP_SEC
+    return max(10.0, min(val, 300.0))
+
+
 def _parse_env_value(raw: str) -> str:
     val = raw.strip()
     if not val:
@@ -362,11 +384,14 @@ async def _run_single_chat_on_ws(
     await ws.send(json.dumps(payload, ensure_ascii=False))
 
     last_partial = ""
+    last_stream_at = 0.0
+    idle_finish = _stream_idle_finish_sec()
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_sec
 
     while True:
-        remaining = deadline - loop.time()
+        now = loop.time()
+        remaining = deadline - now
         if remaining <= 0:
             try:
                 await ws.send(json.dumps({"type": "cancel_task", "taskId": task_id}))
@@ -379,11 +404,30 @@ async def _run_single_chat_on_ws(
                 "alias": account.get("alias", ""),
                 "uuid": account["uuid"],
                 "error": f"等待回复超时（>{int(timeout_sec)}s）",
+                "hint": (
+                    "MCP 宿主（如 Orca）通常 ~60 秒就超时；若对方已回但 task_done 迟迟不来，"
+                    "查叠号窗口是否挂着未结束的云浏览器任务（Browser — Waiting for … [停止任务]）"
+                ),
                 "partialText": last_partial,
             }
 
+        wait_for = min(remaining, 30.0)
+        if last_partial and last_stream_at:
+            idle_left = last_stream_at + idle_finish - now
+            if idle_left <= 0:
+                return {
+                    "ok": True,
+                    "providerId": account["providerId"],
+                    "providerName": account.get("providerName", account["providerId"]),
+                    "alias": account.get("alias", ""),
+                    "uuid": account["uuid"],
+                    "text": last_partial,
+                    "finalizedBy": "stream_idle",
+                }
+            wait_for = max(0.05, min(wait_for, idle_left))
+
         try:
-            raw_msg = await asyncio.wait_for(ws.recv(), timeout=min(remaining, 30.0))
+            raw_msg = await asyncio.wait_for(ws.recv(), timeout=wait_for)
         except asyncio.TimeoutError:
             try:
                 await ws.send(json.dumps({"type": "ping"}))
@@ -400,6 +444,7 @@ async def _run_single_chat_on_ws(
             text = msg.get("text")
             if isinstance(text, str) and text:
                 last_partial = text
+                last_stream_at = loop.time()
         elif msg_type == "task_done":
             return {
                 "ok": True,
@@ -500,9 +545,29 @@ async def bridge_broadcast(
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_sec
+        idle_finish = _stream_idle_finish_sec()
+        stream_at: dict[str, float] = {}
 
         while len(results) < len(task_map):
-            remaining = deadline - loop.time()
+            now = loop.time()
+            for tid in order:
+                if tid in results:
+                    continue
+                if partials.get(tid) and stream_at.get(tid) and now - stream_at[tid] >= idle_finish:
+                    acc = task_map[tid]
+                    results[tid] = {
+                        "ok": True,
+                        "providerId": acc["providerId"],
+                        "providerName": acc.get("providerName", acc["providerId"]),
+                        "alias": acc.get("alias", ""),
+                        "uuid": acc["uuid"],
+                        "text": partials[tid],
+                        "finalizedBy": "stream_idle",
+                    }
+            if len(results) >= len(task_map):
+                break
+
+            remaining = deadline - now
             if remaining <= 0:
                 for tid, acc in task_map.items():
                     if tid not in results:
@@ -521,8 +586,12 @@ async def bridge_broadcast(
                         }
                 break
 
+            wait_for = min(remaining, 30.0)
+            for tid in order:
+                if tid not in results and partials.get(tid) and stream_at.get(tid):
+                    wait_for = min(wait_for, max(0.05, stream_at[tid] + idle_finish - now))
             try:
-                raw_msg = await asyncio.wait_for(ws.recv(), timeout=min(remaining, 30.0))
+                raw_msg = await asyncio.wait_for(ws.recv(), timeout=wait_for)
             except asyncio.TimeoutError:
                 try:
                     await ws.send(json.dumps({"type": "ping"}))
@@ -540,6 +609,7 @@ async def bridge_broadcast(
                 txt = msg.get("text")
                 if isinstance(txt, str) and txt:
                     partials[tid] = txt
+                    stream_at[tid] = loop.time()
             elif msg_type == "task_done":
                 results[tid] = {
                     "ok": True,
@@ -633,7 +703,10 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 },
                 "timeout_sec": {
                     "type": "number",
-                    "description": "超时时间（秒），默认 180，范围 10~600",
+                    "description": (
+                        "超时时间（秒）。MCP 路径默认/上限 55（宿主如 Orca 约 60s 会先超时），CLI 可到 600；"
+                        "可用 DIEHAO_MCP_WAIT_CAP_SEC 调"
+                    ),
                 },
             },
             "required": ["target", "prompt"],
@@ -667,7 +740,10 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 },
                 "timeout_sec": {
                     "type": "number",
-                    "description": "超时时间（秒），默认 180，范围 10~600",
+                    "description": (
+                        "超时时间（秒）。MCP 路径默认/上限 55（宿主如 Orca 约 60s 会先超时），CLI 可到 600；"
+                        "可用 DIEHAO_MCP_WAIT_CAP_SEC 调"
+                    ),
                 },
             },
             "required": ["targets", "prompt"],
@@ -719,11 +795,17 @@ async def _handle_mcp_request(req: dict[str, Any]) -> dict[str, Any] | None:
             if tool_name == "diehao_list_accounts":
                 data = await bridge_list_accounts()
             elif tool_name == "diehao_chat":
+                raw_timeout = args.get("timeout_sec")
+                try:
+                    requested = float(raw_timeout) if raw_timeout else _mcp_wait_cap_sec()
+                except (TypeError, ValueError):
+                    requested = _mcp_wait_cap_sec()
+                timeout_sec = min(max(10.0, requested), _mcp_wait_cap_sec())
                 data = await bridge_chat(
                     target=str(args.get("target") or ""),
                     prompt=str(args.get("prompt") or ""),
                     history=args.get("history"),
-                    timeout_sec=float(args.get("timeout_sec") or 180.0),
+                    timeout_sec=timeout_sec,
                     side_chat_title=args.get("sideChatTitle") or args.get("side_chat_title"),
                 )
             elif tool_name == "diehao_broadcast":
@@ -734,10 +816,16 @@ async def _handle_mcp_request(req: dict[str, Any]) -> dict[str, Any] | None:
                     targets = [str(x) for x in raw_targets]
                 else:
                     targets = []
+                raw_timeout = args.get("timeout_sec")
+                try:
+                    requested = float(raw_timeout) if raw_timeout else _mcp_wait_cap_sec()
+                except (TypeError, ValueError):
+                    requested = _mcp_wait_cap_sec()
+                timeout_sec = min(max(10.0, requested), _mcp_wait_cap_sec())
                 data = await bridge_broadcast(
                     targets=targets,
                     prompt=str(args.get("prompt") or ""),
-                    timeout_sec=float(args.get("timeout_sec") or 180.0),
+                    timeout_sec=timeout_sec,
                     side_chat_title=args.get("sideChatTitle") or args.get("side_chat_title"),
                 )
             else:

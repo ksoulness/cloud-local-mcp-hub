@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,36 @@ class _FakeWebSocket:
                         "taskId": msg["taskId"],
                         "text": f"echo:{msg['providerId']}:{msg.get('sideChatTitle', '')}",
                     }
+                )
+            )
+
+    async def recv(self) -> str:
+        return await self._queue.get()
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class _StreamOnlyWebSocket:
+    """Replies with one task_stream chunk and NEVER sends task_done."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self._queue: asyncio.Queue[str] = asyncio.Queue()
+        self.closed = False
+
+    async def send(self, raw: str) -> None:
+        msg = json.loads(raw)
+        self.sent.append(msg)
+        if msg.get("type") == "start_chat":
+            await self._queue.put(
+                json.dumps(
+                    {
+                        "type": "task_stream",
+                        "taskId": msg["taskId"],
+                        "text": "已回",
+                    },
+                    ensure_ascii=False,
                 )
             )
 
@@ -202,6 +233,97 @@ class DiehaoSideChatAndBroadcastTests(unittest.TestCase):
         with mock.patch.object(dm.sys, "platform", "darwin"):
             p = dm.default_db_path()
             self.assertEqual(p.parts[-3:], ("Application Support", "com.ldjx.accountmanager", "accounts.db"))
+
+    def test_stream_idle_finalizes_when_task_done_never_arrives(self) -> None:
+        accounts = [
+            {"providerId": "muse", "providerName": "Muse", "alias": "Muse", "uuid": "u-muse"},
+            {"providerId": "dot", "providerName": "Dot", "alias": "Dot", "uuid": "u-dot"},
+        ]
+        dummy_cfg = dm.BridgeSettings(enabled=True, port=17865, token="t", db_path=None)
+
+        with mock.patch.dict(os.environ, {"DIEHAO_STREAM_IDLE_SEC": "1"}):
+            ws_single = _StreamOnlyWebSocket()
+
+            async def _run_single() -> dict[str, Any]:
+                with mock.patch.object(dm, "_ensure_ready_settings", return_value=dummy_cfg), mock.patch.object(
+                    dm, "_connect_and_auth", return_value=(ws_single, accounts)
+                ):
+                    return await dm.bridge_chat("muse", "hi", timeout_sec=20)
+
+            t0 = time.monotonic()
+            res = asyncio.run(_run_single())
+            elapsed = time.monotonic() - t0
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["text"], "已回")
+            self.assertEqual(res.get("finalizedBy"), "stream_idle")
+            self.assertLess(elapsed, 8.0)
+
+            async def _run_broadcast() -> dict[str, Any]:
+                ws_bcast = _StreamOnlyWebSocket()
+                with mock.patch.object(dm, "_ensure_ready_settings", return_value=dummy_cfg), mock.patch.object(
+                    dm, "_connect_and_auth", return_value=(ws_bcast, accounts)
+                ):
+                    return await dm.bridge_broadcast(["all"], "hi", timeout_sec=20)
+
+            res_b = asyncio.run(_run_broadcast())
+            self.assertTrue(res_b["allSucceeded"])
+            self.assertEqual([r.get("finalizedBy") for r in res_b["results"]], ["stream_idle", "stream_idle"])
+            self.assertEqual([r["text"] for r in res_b["results"]], ["已回", "已回"])
+
+    def test_mcp_wait_is_capped_below_host_timeout(self) -> None:
+        captured: list[float] = []
+
+        async def _fake_chat(**kwargs: Any) -> dict[str, Any]:
+            captured.append(float(kwargs["timeout_sec"]))
+            return {"ok": True}
+
+        async def _fake_broadcast(**kwargs: Any) -> dict[str, Any]:
+            captured.append(float(kwargs["timeout_sec"]))
+            return {"ok": True, "allSucceeded": True}
+
+        async def _run() -> None:
+            with mock.patch.object(dm, "bridge_chat", _fake_chat), mock.patch.object(
+                dm, "bridge_broadcast", _fake_broadcast
+            ):
+                await dm._handle_mcp_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "diehao_chat",
+                            "arguments": {"target": "muse", "prompt": "hi", "timeout_sec": 600},
+                        },
+                    }
+                )
+                await dm._handle_mcp_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "diehao_chat",
+                            "arguments": {"target": "muse", "prompt": "hi"},
+                        },
+                    }
+                )
+                await dm._handle_mcp_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "diehao_broadcast",
+                            "arguments": {"targets": ["muse"], "prompt": "hi", "timeout_sec": 600},
+                        },
+                    }
+                )
+
+        asyncio.run(_run())
+        self.assertEqual(len(captured), 3)
+        for value in captured:
+            self.assertLessEqual(value, 55.0)
+            self.assertGreaterEqual(value, 10.0)
 
 
 if __name__ == "__main__":
