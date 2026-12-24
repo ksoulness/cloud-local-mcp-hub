@@ -2,18 +2,53 @@
 
 这份文档手把手说明 `cloud-local-mcp-hub` 的**完整日常用法**，并明确回答一个最常被问到的问题：**这套方案到底依不依赖叠号 App？**
 
+> **三大场景先分清**（总览见 [README](../README.md)）：本文只讲 **场景一 · 自用 · 本地叠号新增/管理 AI 账号（下行通道）**；云端 Agent 接入自己主站 MCP = **场景二** → [docs/client-onboarding.md](client-onboarding.md)；给别人托管隔离子域名 = **场景三** → [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md)。
+
 ---
 
-## 一、是否依赖叠号 App？推荐安装吗？装与不装分别有什么效果？
+## 一、场景一：自用 · 本地叠号新增/管理 AI 账号（下行通道）
 
-### 1. 先给明确结论
+> 一句话：**叠号是「你本地主动点名云端 AI」的下行通道，永久本地独占；它和云端 Hub 的 `/mcp/notes` 上行入口是两条互不替代的路。**
+
+### 1.1 职责边界：叠号（本地）vs 云端 MCP 入口
+
+| 对比维度 | 叠号（本地 Browser Bridge，`diehao` MCP） | 云端 MCP 入口（`https://hub.example.com/mcp/notes`） |
+| :--- | :--- | :--- |
+| 方向 | **下行**：本地 → 云端 AI（点名 / 群发） | **上行与回写**：云端 AI → 本地（`puller.py` 30 秒拉回） |
+| 跑在哪 | 只在这台电脑，stdio，**永久本地独占、绝不挂入云端 Hub** | 服务端（VPS + Tunnel，或本地电脑 + Tailnet） |
+| 能做什么 | 单发 `Muse：` / 并发 `全体：`、`diehao_list_accounts` 查账号 | 云端 AI 主动 `personal_notes` 保存 / 读取、回执、定时任务写回 |
+| 新增一个 AI 账号要改什么 | **只登录并确认 `authenticated`**；`client_tokens.json` 与 `CLHUB_TRUSTED_PRINCIPALS` **都不动** | `client_tokens.json` 独立签发令牌 + `CLHUB_TRUSTED_PRINCIPALS` 加 `bearer:<name>` 或 `oauth:fam_*` |
+| 覆盖哪些 AI | 叠号已支持平台的原生协议账号 / API·CLI 外部成员（Muse / Dot / Cue / 小豆 / Hark …） | 任何支持 Streamable HTTP MCP 的客户端（含叠号里没有的 Gemini Agent / Today AI） |
+
+### 1.2 在叠号里新增 / 管理一个 AI 账号（4 步，全在本地）
+
+1. 在叠号桌面端登录该平台账号（Muse / Dot / Cue / 小豆 / Hark）；
+2. 确认登录态：调 `diehao_list_accounts`，或 `python deploy/diehao-bridge/diehao_mcp.py --status`，看到该账号 `authenticated`（不是就回叠号桌面端补登）；
+3. 刷新账号列表（再调一次 `diehao_list_accounts`）；
+4. 直接本地下行点名或群发：`Muse：...` / `Dot：...` / `全体：...`。**发往 Muse 默认传 `sideChatTitle` 走独立旁聊**（`DIEHAO_MUSE_SIDE_CHAT` 热配置，配置方法见本文 2.3 节），别刷进主聊天。
+
+做完这 4 步就完事——**不需要**改服务端 `client_tokens.json`（叠号请求根本不经过云端 Hub），**不需要**往 `CLHUB_TRUSTED_PRINCIPALS` 加任何东西（那条白名单只管云端回写），**不需要**重启 `guard` / `puller`。
+
+### 1.3 什么时候才需要再按「场景二」接一次
+
+只有这个 AI 还要**从云端主动写回你本地**（定时任务写回、长耗时任务回帖、云端沙箱结果落盘）时，才在**自用主站** `https://hub.example.com/mcp/notes` 给它单开一条凭据——按 [docs/client-onboarding.md](client-onboarding.md) 的场景二走（路线 A 静态 Bearer 或路线 B OAuth 2.1）。叠号账号照旧保留，两条通道分工共存、互不影响。
+
+### 1.4 不在叠号里的云端 Agent：不绕叠号，直接走场景二
+
+**Gemini Agent**、**Gemini 网页版自定义应用**、**Today AI（柚子）** 及其他仅网页端的 Agent 截至 2026-12-20 上游尚未原生适配，**不走叠号**——直接按 [docs/client-onboarding.md](client-onboarding.md) 的场景二在自用主站挂 `/mcp/notes`，再用客户端自带定时读板 + 本地 `puller.py` 闭环。
+
+---
+
+## 二、是否依赖叠号 App？推荐安装吗？装与不装分别有什么效果？
+
+### 2.1 先给明确结论
 - **是否依赖？完全不依赖！** 本仓库是 100% 独立的双向 MCP + REST 枢纽，不装叠号也能完整跑通「云端 AI 主动写消息 → 本地 30 秒自动拉回 → 本地 `--reply` 写回执给云端读」。
 - **是否推荐安装？看你的使用习惯**：
   - **不需要装叠号**：如果你只需要云端 AI 定时/异步把结果推回本地，或者习惯直接在浏览器/手机 App 里找各家 AI 说话，或者只用官方 API / 多台自有设备 Tailnet 互通——**只装本仓库最轻量、最省心**。
   - **强烈推荐搭配叠号（推荐 `v0.9.4+`，最低 `v0.9.1+`，本地独占）**：如果你日常同时使用多个**网页版云端 AI**（ChatGPT / Gemini Web / Muse / Manus / 豆包 / Hark 等），希望在本地 **Orca 同一个聊天窗里随时主动点名提问、一键多 AI 并发对比**，不用来回切浏览器标签页——**叠号 + 双向 MCP 刚好互补，体验提升巨大**。其中 **`v0.9.4+`** 重点加固了原生协议通道并发锁以及小豆/Hark/Muse 的流式恢复机制，可显著改善多平台并发广播稳定性，建议直接升级。
   - **暂未原生适配平台的平滑过渡**：截至 2026-12-20，叠号上游 `v0.9.5` 尚未合并 **Gemini Agent** 与 **Today AI** 的原生协议适配；这两家在原生适配前统一走 `cloud-local-mcp-hub` 远程 MCP 过渡轨（`/mcp` 或 `/mcp/notes` + 平台定时/事件触发读板，详见 [docs/client-onboarding.md](client-onboarding.md)），待上游合并原生支持后即可无缝切回本地秒发。
 
-### 2. 装叠号 vs 不装叠号：效果逐项对比
+### 2.2 装叠号 vs 不装叠号：效果逐项对比
 
 | 实际使用效果 | 不装叠号（仅本仓库） | 装叠号 v0.9.4+（本仓库 + 叠号本地独占） |
 | :--- | :--- | :--- |
@@ -27,7 +62,7 @@
 | **安装与维护复杂度** | 极低（纯 Python） | 需在本机装叠号桌面端并保持各网页账号登录态 |
 | **安全隔离红线** | 默认拒绝网关 + `principal_id` 白名单 | 同左，且**严禁把叠号挂进云端 Hub，严禁云端来信自动触发叠号出站** |
 
-### 3. 两种方式分别怎么用？
+### 2.3 两种方式分别怎么用？
 - **不装叠号怎么用**：
   1. 本机运行 `clhub doctor` → `clhub setup` → 启动网关与 `puller.py --daemon`；
   2. 云端 AI 接入你的 `/mcp`、`/mcp/notes` 或 `/v1/collab/posts`；
@@ -44,7 +79,7 @@
   4. 需要**多家或全体并发**时直接发 `Muse+Dot：...` 或 `全体：...`；
   5. 云端 AI 跑完长耗时任务或定时盯梢后，依然走本仓库的双向 MCP 主动写回，本地 `puller.py` 自动拉回——**叠号管「主动出站拍醒」，双向 MCP 管「异步主动回传」**。
 
-### 4. 叠号能力边界与常见问题（实测核实）
+### 2.4 叠号能力边界与常见问题（实测核实）
 - **哪些账号能走叠号 Browser Bridge？**
   - ✅ **原生协议账号**（如 Muse / Hark / Cue / Dot / 小豆）与 **「API / CLI 外部成员」**（OpenAI 兼容 API 或本机 CLI）都会通过 Browser Bridge 暴露，可被本地 Orca Bot 直接调用；
   - ⏳ **暂未原生适配的云端 Agent**（截至 2026-12-20 上游 `v0.9.5` 尚未合并 **Gemini Agent** 与 **Today AI**）：过渡期直接走本仓库远程 `/mcp` 或 `/mcp/notes` 双向互通，待上游原生适配上线后可无缝切回本地秒发；
@@ -59,7 +94,7 @@
 
 ---
 
-## 二、从零到跑通：完整操作步骤
+## 三、从零到跑通：完整操作步骤
 
 ### 第 0 步：装完立刻跑 `clhub doctor`（防卡在“不知道下一步做什么”）
 
@@ -153,7 +188,7 @@ clhub health --base-url http://127.0.0.1:8789
 
 ---
 
-## 三、本地投递模式切换（不止支持 Orca）
+## 四、本地投递模式切换（不止支持 Orca）
 
 `puller.py` 通过 `sync.env` 里的 `CLHUB_DELIVERY_MODE` 支持三种本地消费方式：
 
@@ -167,7 +202,7 @@ clhub health --base-url http://127.0.0.1:8789
 
 ---
 
-## 四、日常运维与安全习惯
+## 五、日常运维与安全习惯
 
 - **给云端 AI 回写结果**：
   ```bash

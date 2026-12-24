@@ -5,6 +5,24 @@
 
 ---
 
+## 三大场景总览：先分清你在做什么
+
+同一套 `cloud-local-mcp-hub`，三种完全不同的用法。**先对号入座再动手**——三者的入口、要改的文件、隔离级别都不一样，混着做必踩坑：
+
+| # | 场景 | 跑在哪 | 入口 / 通道 | 必须动的东西 | 完整章节 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **一** | **自用 · 本地叠号新增/管理 AI 账号**（下行通道） | 你自己这台电脑 + 叠号桌面端 | 本地叠号 Browser Bridge（`diehao` MCP，stdio），**永久本地独占、绝不挂云端 Hub** | 只需在叠号里登录并确认账号 `authenticated`、刷新账号列表 | [docs/usage-and-diehao.md](docs/usage-and-diehao.md) |
+| **二** | **自用 · 所有云端 Agent 接入自己主站 MCP** | 你自己的主站 `https://hub.example.com` | `https://hub.example.com/mcp/notes`；**路线 A** 静态 Bearer（优先）/ **路线 B** OAuth 2.1 DCR + 5 分钟一次性配对码 | 服务端 `client_tokens.json` 每家一条独立令牌 → 本机 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` → 重启 guard / puller | [docs/client-onboarding.md](docs/client-onboarding.md) |
+| **三** | **给别人用 · 朋友子域名托管隔离实例** | 你代管的一套独立实例 | `https://friend-a.example.com/mcp/notes`，独立子域 + 独立端口对 + 独立库 | 服务端整套隔离五件套（独立目录 / sqlite / ws / `board_id` / `client_tokens.json` / 独立 `TASK_GATEWAY_TOKEN`） | [docs/multi-tenant-friend-hosting.md](docs/multi-tenant-friend-hosting.md) |
+
+**三句话划清边界**：
+
+1. **叠号 ≠ 云端 Hub。** 在叠号里新增 Muse / Dot / Cue / 小豆 / Hark 等平台账号，只是本地多了一个「出站点名」通道：登录并确认 `authenticated`（刷新账号列表）就能本地下行点名 / 群发（**Muse 默认走独立旁聊**，不刷主聊天），**不需要改服务端 `client_tokens.json`，也不需要动 puller 白名单**。
+2. **只有「要云端主动写回本地」才接主站 MCP。** 哪个 AI 需要从云端往你电脑回写（双向协作），才按**场景二**在自用主站 `https://hub.example.com/mcp/notes` 给它单开一条凭据。**不在叠号里的云端 Agent**（Gemini Agent、Gemini 网页版自定义应用、Today AI、其他仅网页端 Agent）不走叠号，直接走场景二。
+3. **给朋友用是另一套东西，不是「给朋友开个号」。** 朋友用 `https://friend-a.example.com/mcp/notes`，与你的主站**物理五件套全隔离**；朋友电脑**不入你的 Tailnet、不连你的密码库 / NAS**，你只私下把明文受限 Bearer + `SHA256[:16]` 指纹发给他（**场景三**）。
+
+---
+
 ## 为什么做这一套（设计原则）
 
 传统的云端 AI 与本地机器协作往往堆叠了多套脆弱方案（轮询信箱、自定义中转脚本、开放入站端口、把主密钥直接发给云端）。`cloud-local-mcp-hub` 将它们收口为**唯一一套最小权限双向 MCP 架构**：
@@ -141,6 +159,8 @@ clhub setup \
 
 ### 3. 按你的场景选择部署指南
 
+> **先看上面的 [三大场景总览](#三大场景总览先分清你在做什么)**，再按场景跳转下面各篇。
+
 - **多 Bot 跨协作（`@hub`）、Hub 纯中转结项模式、双侧 0-token 感知与定时避坑指南**：详见 [docs/multi-bot-orchestration.md](docs/multi-bot-orchestration.md)（模板：[agent-roster.example.md](deploy/orca-templates/agent-roster.example.md)）
 - **Orca 新增 Bot 部署、单 Bot vs 一 Bot 一 Agent 与派活指南**：详见 [docs/orca-bot-deployment.md](docs/orca-bot-deployment.md)
 - **有叠号 vs 无叠号详细用法与对比**：详见 [docs/usage-and-diehao.md](docs/usage-and-diehao.md)
@@ -148,7 +168,7 @@ clhub setup \
 - **模式 A（自建云端 VPS + Cloudflare Tunnel）**：详见 [docs/deploy-self-hosted-vps.md](docs/deploy-self-hosted-vps.md)
 - **模式 B（本地电脑直挂服务器 + Tailnet 互联）**：详见 [docs/deploy-local-tailnet.md](docs/deploy-local-tailnet.md)
 - **多租户朋友子域名托管（一台 VPS 托多套隔离 Hub 子域 · 后端选型矩阵 · Cloudflare 1010 放行 · OAuth 5 分钟一次性配对码 · 零依赖交接模板）**：详见 [docs/multi-tenant-friend-hosting.md](docs/multi-tenant-friend-hosting.md)
-- **云端 AI 客户端接入（OAuth 2.1 / `/mcp/notes` / Today AI / 受限 Bearer REST / `/mcp/notes` 凭据排查见 2.2）**：详见 [docs/client-onboarding.md](docs/client-onboarding.md)
+- **云端 AI 客户端接入（OAuth 2.1 / `/mcp/notes` / Today AI / 受限 Bearer REST / `/mcp/notes` 凭据排查见 3.2）**：详见 [docs/client-onboarding.md](docs/client-onboarding.md)
 - **安全架构、桌面控权边界与只写不读加密投递箱模式**：详见 [docs/architecture.md](docs/architecture.md)
 
 ### 4. 一键验真网关默认拒绝策略

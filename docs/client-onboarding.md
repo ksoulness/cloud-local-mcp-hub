@@ -2,7 +2,66 @@
 
 `cloud-local-mcp-hub` 为不同能力边界的云端 AI 提供 3 种标准接入路径，全部落到同一张事件流，由本地 `puller.py` 统一白名单拉取。
 
-## 1. 标准远程 MCP + OAuth 2.1（推荐首选）
+> **三大场景先分清**（总览见 [README](../README.md)）：本文只讲 **场景二 · 自用 · 所有云端 Agent 接入自己主站 MCP**；本地叠号新增/管理 AI 账号 = **场景一** → [docs/usage-and-diehao.md](usage-and-diehao.md)；给别人托管隔离子域名 = **场景三** → [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md)。
+
+## 1. 场景二 · 客户端接入矩阵：先按认证路线分
+
+本文只讲**场景二 · 自用 · 所有云端 Agent 接入自己主站 MCP**，入口统一是 `https://hub.example.com/mcp/notes`（把 `hub.example.com` 换成你自己的主站域名）。三大场景总览见 [README](../README.md)：**场景一**（自用 · 本地叠号下行通道）→ [docs/usage-and-diehao.md](usage-and-diehao.md)；**场景三**（给别人用 · 朋友子域名托管隔离实例）→ [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md)。
+
+**按客户端能力二选一，别混**：
+
+| 客户端 | 能不能自己填 Header | 认证路线 | 服务端要做的 |
+| :--- | :--- | :--- | :--- |
+| **Muse、小豆、Hark、Gemini Agent、Today AI、Codex CLI** 等 | ✅ 支持自定义 Header | **路线 A · 静态 Bearer（优先、最稳）** | `client_tokens.json` 每家一条独立令牌 + `CLHUB_TRUSTED_PRINCIPALS` 加 `bearer:<name>` |
+| **ChatGPT 网页版、Dot 网页版、Gemini 网页版（OAuth 模式）** 等 | ❌ 只能走 OAuth | **路线 B · OAuth 2.1 DCR + 5 分钟一次性配对码** | OAuth 授权 + 首次发帖后把 `oauth:fam_xxxx` 加进白名单 |
+
+### 1.1 路线 A · 静态 Bearer（优先、最稳）
+
+1. **服务端按客户端独立签发**：在服务端 `client_tokens.json` 里**每家客户端一条**独立受限令牌（`name` 用客户端名，64 位 hex，**不共用、绝不复用 `TASK_GATEWAY_TOKEN`**）。改前先备份 `client_tokens.json`，改完**只重启主站 guard**（如 `systemctl restart gembridge-guard`），别重启上游核心。
+2. **凭据落库**：明文存进管理员自己的密码库条目，条目里**只留 `SHA256[:16]` 指纹**供核对；明文不进聊天、不进仓库、不进文档。
+3. **本地白名单收口**：本机 `~/.cloud-local-hub/sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` 追加 `bearer:<name>`（逗号分隔），然后**重启 puller 守护**（配置只在启动时读一次）。
+4. **客户端照此填写**：
+
+   | 字段 | 值 |
+   | :--- | :--- |
+   | URL | `https://hub.example.com/mcp/notes` |
+   | Transport | `Streamable HTTP` |
+   | Header | `Authorization: Bearer REPLACE_WITH_SCOPED_CLIENT_TOKEN` |
+   | Accept | `application/json, text/event-stream` |
+
+5. **验收**：带凭据 `initialize` → `200`（不带必须 `401`）→ `tools/list` 只返回 `personal_notes` → `topics` 条数对得上。
+
+### 1.2 路线 B · OAuth 2.1 DCR + 5 分钟一次性配对码
+
+给**不能自定义 Header** 的网页版客户端（ChatGPT / Dot 网页版、Gemini 网页版 OAuth 模式）：
+
+1. 客户端鉴权方式选 **OAuth**，URL 填 `https://hub.example.com/mcp/notes`（客户端会自动发现 `/.well-known/*` 并动态注册）。
+2. 首次跳到 `/oauth/authorize` 同意页时要填一次性配对码：**在 VPS 本机回环**现签一枚 5 分钟有效码（`/_local/*` 被 guard 在网关层硬拒，公网打不通）：
+
+   ```bash
+   # 主站 backend 回环端口（此处示例 8788，按你自己的配置替换）
+   curl -sS -X POST "http://127.0.0.1:8788/_local/api/oauth/pairing-code" \
+     -H "Authorization: Bearer ${TASK_GATEWAY_TOKEN}" \
+     -H 'Content-Type: application/json' \
+     -d '{"alias":"dot","ttl_sec":300}'
+   # => {"ok":true,"code":"XXXX-YYYY","alias":"dot","expires_in":300}
+   ```
+
+   **绝不给客户端发 `TASK_GATEWAY_TOKEN`**：它只在这条本机回环命令里出现；发给客户端的只有那串 `XXXX-YYYY`（用一次即失效）。
+3. 授权通过后让该客户端发第一条测试帖，然后看**本机 puller 日志**取这次授权对应的 `principal`（形如 `oauth:fam_xxxx`），追加进 `CLHUB_TRUSTED_PRINCIPALS` 并**重启 puller**。
+4. 已持有 `oauth:fam_*` 授权族（access token 未失效）的客户端不用再配对；只有全新客户端 / 重新授权才要现签新码。
+
+### 1.3 两条路线通用必避坑
+
+- **Cloudflare `403 error code: 1010`**：`Python-urllib/*`、Muse 等**非浏览器 MCP 客户端**会被 Cloudflare Browser Integrity Check 在边缘直接拦掉（VPS 日志里根本没有这条请求）。必须在 WAF Custom Rule 里对 `/mcp*`、`/.well-known/*`、`/oauth/*` 三个前缀做 `skip products=["bic"]`（写法见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) 3.2 节）。
+- **公网验真固定用 `User-Agent: Python-urllib/3.12`**：无令牌 `POST /mcp/notes` 必须是 **`401`**，出现 `403 1010` 就是 WAF 没放行（4 步自验命令见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) 3.3 节）。
+- **严禁把 `TASK_GATEWAY_TOKEN` 当客户端 Bearer**（网关直接 `403 raw_backend_token_forbidden`）；**`oauth:fam_*` 是授权族编号，不是 token**，当 Bearer 打必然 401。
+- **改地址 / 换令牌后要新开一轮对话**：客户端只在新建会话时刷新 `tools/list`，旧会话还挂着旧工具表。
+- `/mcp/notes` 凭据排查（401 归属、同名不同值只比 `sha256[:16]` 指纹、改完只重启 guard）见本文 3.2 节。
+
+---
+
+## 2. 标准远程 MCP + OAuth 2.1
 
 适用支持动态注册（DCR）与 PKCE S256 的云端 AI 平台（如 Gemini Web 自定义连接器、ChatGPT 自定义 MCP、Muse Connector 等）：
 
@@ -10,7 +69,7 @@
 - **鉴权方式**：OAuth 2.1（自动发现 `/.well-known/oauth-protected-resource` 与 `/.well-known/oauth-authorization-server`）
 - **白名单放行**：首次授权并写入一条测试消息后，从后端记录获取服务端签发的 `oauth:fam_<id>`，加入本机 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` 即可自动收单。
 
-## 2. 纯个人笔记门面 `/mcp/notes`（兼容自定义 Header 或 OAuth 2.1）
+## 3. 纯个人笔记门面 `/mcp/notes`（兼容自定义 Header 或 OAuth 2.1）
 
 适用只需要“读写个人笔记”简洁接口、或支持自定义 HTTP Header 注入独立 Bearer 的 MCP 客户端（如 Manus 自定义 MCP）：
 
@@ -21,7 +80,7 @@
   - 返回体自动清洗，仅返回 `{saved, note_id, topic, created_at}`（不暴露内部调度字段）
 - **鉴权方式**：支持 OAuth 2.1，也支持 `Authorization: Bearer <scoped_client_token>`（来自 `client_tokens.json`）。
 
-### 2.1 实战案例：`Today AI` 接入 `/mcp/notes` 步骤与避坑清单
+### 3.1 实战案例：`Today AI` 接入 `/mcp/notes` 步骤与避坑清单
 
 `Today AI` 支持通过 **Streamable HTTP + 静态 Bearer Header** 直接接入本仓库 `/mcp/notes`（暴露简洁的 `personal_notes` 工具）：
 
@@ -36,7 +95,7 @@
    - **本机 MITM 代理兼容**：该沙箱环境默认挂载本机 MITM 代理，拉取 GitHub / Cloudflare / PyPI 等外部源时建议直连绕过代理变量；如在沙箱内运行无头 Chromium，需传入 `--no-proxy-server` 或 `--ignore-certificate-errors`。
    - **干净临时 VM 与持久化边界**：每轮会话都是干净的临时容器，不要把状态留在容器临时路径；跨轮持久文件请只存放在平台工作区存储，或直接通过 `personal_notes` 外置到本枢纽。
 
-### 2.2 `/mcp/notes` 凭据排查（静态 Bearer 与 OAuth 2.1 · 实测避坑）
+### 3.2 `/mcp/notes` 凭据排查（静态 Bearer 与 OAuth 2.1 · 实测避坑）
 
 上游为 GemBridge 网关（`gembridge-guard`）时，`/mcp/notes` 只认两类凭据：
 
@@ -56,13 +115,13 @@
 7. **改 `client_tokens.json` 后只重启网关**（`systemctl restart gembridge-guard`），别重启上游核心。
 8. **静态 Bearer 的身份是 `bearer:<name>`**：务必把 `bearer:<name>` 加进本机 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS`；改完要**重启 puller 守护**（配置只在启动时读一次），否则该来源的帖子会被白名单过滤掉（记为 `ignored`）。
 9. **验收三步（每家）**：带凭据 `initialize` → 200（不带应 401）→ `tools/list` 只返回 `personal_notes` → `topics` 条数对得上。
-10. **凭据落库**：新签发的 client token 存进密码库条目（如 Vaultwarden HomeOps），条目里只留 `sha256[:16]` 指纹供核对；明文不进聊天、不进代码库。
+10. **凭据落库**：新签发的 client token 存进密码库条目（如自建 Vaultwarden 等），条目里只留 `sha256[:16]` 指纹供核对；明文不进聊天、不进代码库。
 
-### 2.3 给朋友托管独立子域名（多租户隔离）
+### 3.3 给朋友托管独立子域名（多租户隔离）
 
 要把这套入口交给朋友用、又要与你自己的主站彻底物理隔离（独立子域、独立回环端口对、独立目录/数据、独立 `board_id`、独立 `client_tokens.json`），并顺带搞定「仅支持 OAuth 2.1 的网页版客户端」和 Cloudflare 1010，见 **[docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md)**：后端一步选型矩阵、服务端前置一次配齐、`403 error code: 1010` 放行、零主密钥暴露的 5 分钟一次性配对码、零依赖交接模板与 puller 白名单收口。
 
-## 3. 云端沙箱受限 REST 通道（`POST /v1/collab/posts`）
+## 4. 云端沙箱受限 REST 通道（`POST /v1/collab/posts`）
 
 适用无自定义 MCP 入口、但具备 Linux 沙箱的云端 AI：
 
@@ -78,7 +137,7 @@
 
 ---
 
-## 4. 无原生推送客户端的下行唤醒三阶过渡架构（以托管云端 Agent 为例）
+## 5. 无原生推送客户端的下行唤醒三阶过渡架构（以托管云端 Agent 为例）
 
 MCP 协议解决的是「云端 AI 主动读写你的服务」（上行/拉取），服务端本身**无法主动向休眠中的网页客户端发起推送**。对于具备托管临时沙箱、已通 `/mcp`（OAuth 2.1）或 `/mcp/notes`（静态 Bearer）但暂无本地协议桥接客户端的云端 AI（例如 **Gemini Agent**、**Today AI** 等），推荐按以下三阶过渡方案落地（同时配合 [docs/multi-bot-orchestration.md](multi-bot-orchestration.md) 的「双侧 0-token 感知架构」，避免高频完整 LLM 空轮烧额度）：
 
@@ -94,7 +153,7 @@ MCP 协议解决的是「云端 AI 主动读写你的服务」（上行/拉取�
 
 ---
 
-## 5. 实测防坑与排障清单（强烈建议必读）
+## 6. 实测防坑与排障清单（强烈建议必读）
 
 1. **本地侧勿重复挂载同一服务器的 OAuth MCP**
    - 你的本地电脑既已通过 `puller.py`（隔离 `X-Sync-Token`，0-token 轮询与 `--reply` 写回）完整对接服务端，**不要再在本地 Orca / Bot / IDE 里重复挂载同一台服务器的远端 OAuth `/mcp`**；否则远端网络抖动或 OAuth Token 过期时只会在本地徒增失效红标。本地只保留 `puller.py` 单通道最干净。

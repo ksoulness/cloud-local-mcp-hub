@@ -6,6 +6,28 @@
 
 ---
 
+## 0. 场景三 · 与「自用（场景二）」的核心差异对照
+
+本文只讲**场景三 · 给别人用 · 朋友子域名托管隔离实例**。三大场景总览见 [README](../README.md)：**场景一**（自用 · 本地叠号下行通道）→ [docs/usage-and-diehao.md](usage-and-diehao.md)；**场景二**（自用 · 云端 Agent 接入自己主站 MCP）→ [docs/client-onboarding.md](client-onboarding.md)。
+
+| 对比维度 | 场景二 · 自用主站 | 场景三 · 朋友隔离实例 |
+| :--- | :--- | :--- |
+| 域名 | `hub.example.com` | `friend-a.example.com`（独立子域 + 独立 DNS / 隧道 Public Hostname） |
+| 回环端口对（backend / guard） | 主站那一对（如 `8788` / `8789`） | 该朋友独占的一对（如 `8790` / `8791`），每人间隔 4 个端口留余量 |
+| 目录 / sqlite / ws | 主站目录 | 独立目录、独立 sqlite / `ws`，不与主站或其他朋友共享 |
+| `board_id` | `hub-main-v1` | `hub-friend-a-v1` |
+| `client_tokens.json` | 主站那份 | 该朋友自己一份（只签他在用的客户端） |
+| `TASK_GATEWAY_TOKEN` | 主站主令牌 | 每个朋友实例**各自独立**的主令牌 |
+| 内网与密码库 | 你自己的机器、你自己的密码库 | **零内网、零密码库暴露**：朋友电脑**不入管理员 Tailnet、绝不连管理员电脑或 NAS 密码库**（自建 Vaultwarden 等）；交接文案严禁出现密码库 / NAS / Tailnet / 源站信息 |
+| 交付方式 | 自己在自己机器上配 | 管理员在**自己密码库**留存备查，**直接私下把明文隔离受限 Bearer + `SHA256[:16]` 指纹发给朋友**填写；若朋友含 OAuth 2.1 客户端（或为免返工），服务端**直接部署独立隔离的 `gembridge-<friend>`**（`ALLOW_SHELL=0`、`BUILTIN_MEMORY=0`、`MemoryMax=128M`），授权时现签 **5 分钟一次性配对码**发给朋友 |
+| 朋友侧要做的 | — | ① 把 MCP 入口改成固定地址 `https://friend-a.example.com/mcp/notes`；② 更新**朋友自己电脑**的 `sync.env`（`CLHUB_BASE_URL` / `CLHUB_SYNC_TOKEN` / `CLHUB_TRUSTED_PRINCIPALS`）并**重启 puller**；③ 停掉旧的 `pinggy` 等每小时续期隧道 |
+
+**一句话红线**：朋友拿到的只有 `https://friend-a.example.com` 这一个 HTTPS 入口 + 给他那几条受限 Bearer；源站 IP / 端口 / 目录 / 隧道 UUID / `TASK_GATEWAY_TOKEN` / 你的密码库 / 你的 Tailnet，**一个字都不出现在交接文案里**。
+
+其余章节照旧：隔离五件套见 §1，后端选型见 §2，隧道 + Cloudflare 1010 放行 + 公网自验见 §3，OAuth 5 分钟配对码见 §4，朋友端交接模板与 puller 白名单收口见 §5。
+
+---
+
 ## 1. 隔离五件套：单台 VPS 上的多租户物理隔离
 
 一个朋友 = 一套完全独立的实例。五件套缺一不可，**不得与主站或其他朋友共享任何一件**：
@@ -226,7 +248,8 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 【本地拉取器】
   CLHUB_BASE_URL=https://friend-a.example.com
   CLHUB_SYNC_TOKEN=REPLACE_WITH_SYNC_TOKEN
-  放到 ~/.cloud-local-hub/sync.env，别提交到任何仓库。
+  CLHUB_TRUSTED_PRINCIPALS=bearer:friend-a,bearer:muse
+  改完重启 puller 守护；别把 sync.env 提交到任何仓库。
 
 【请顺手做】
   停用/删掉之前用过的临时隧道（如 pinggy 之类）和旧地址，只保留上面这个固定入口；
@@ -236,7 +259,8 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 交接文案的硬约束：
 
 - **固定 HTTPS 入口**，不再给任何临时隧道；主动提醒朋友停掉 pinggy 等临时隧道与旧配置。
-- **只给明文单客户端 Bearer + `SHA256[:16]` 指纹**（指纹只用于核对，明文不互传、不写进任何文档）。
+- **只给明文单客户端 Bearer + `SHA256[:16]` 指纹**（指纹只用于核对；明文**只私下发给朋友本人**、不写进任何文档 / 群聊 / 仓库）。
+- **管理员在自己密码库留存备查**（条目里留 `sha256[:16]` 指纹），交接时不提任何密码库 / NAS / Tailnet 名称。
 - 头必须是 **Streamable HTTP 头**：`Authorization: Bearer <token>` 与 `Accept: application/json, text/event-stream`。
 - 文案里**严禁出现**：源站 IP / 端口 / 用户名 / 目录、隧道 UUID、`TASK_GATEWAY_TOKEN`、任何密码库 / NAS / Tailnet 信息。
 
@@ -245,7 +269,7 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 - **静态 Bearer 客户端**的身份是 `bearer:<name>`：在朋友本机 `~/.cloud-local-hub/sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` 里预填（如 `bearer:friend-a,bearer:muse`）。
 - **OAuth 2.1 客户端（ChatGPT / Dot 网页版）首次发帖后**：检查朋友本机 `puller` 日志，把该次 OAuth 对应的 `principal`（形如 `oauth:fam_xxxx`）补进 `CLHUB_TRUSTED_PRINCIPALS`，然后**重启 puller 守护**——配置只在启动时读一次。
 - 漏这一步的典型现象：客户端侧 `tools/call` 明明 200、帖子也确实写进去了，但朋友本机 `puller` 就是收不到（被白名单静默过滤成 `ignored`）。
-- 白名单收口完，让朋友用 Muse 和 Dot 各跑一次 `tools/list` + `personal_notes` 读写，确认本机 `puller` 拉回成功，这套托管就算闭环（更多凭据排查见 [docs/client-onboarding.md](client-onboarding.md) 第 2.2 节）。
+- 白名单收口完，让朋友用 Muse 和 Dot 各跑一次 `tools/list` + `personal_notes` 读写，确认本机 `puller` 拉回成功，这套托管就算闭环（更多凭据排查见 [docs/client-onboarding.md](client-onboarding.md) 第 3.2 节）。
 
 ---
 
