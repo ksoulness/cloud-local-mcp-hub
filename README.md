@@ -9,11 +9,11 @@
 
 同一套 `cloud-local-mcp-hub`，三种完全不同的用法。**先对号入座再动手**——三者的入口、要改的文件、隔离级别都不一样，混着做必踩坑：
 
-> 名词速查：文中的「**叠号**」指本地桌面端应用 Diehao 及其 Browser Bridge 通道（场景一才需要装它；场景二 / 场景三完全不依赖叠号）。「**主站**」指你自己部署的 `https://hub.example.com`。
+> 名词速查：文中的「**叠号**」指本地桌面端应用 Diehao 及其 Browser Bridge 通道（场景一才需要装它；场景二 / 场景三完全不依赖叠号；两条底层通道见 docs/usage-and-diehao.md §2.5）。「**主站**」指你自己部署的 `https://hub.example.com`。
 
 | # | 场景 | 跑在哪 | 入口 / 通道 | 必须动的东西 | 完整章节 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **一** | **自用 · 本地叠号新增/管理 AI 账号**（下行通道） | 你自己这台电脑 + 叠号桌面端 | 本地叠号 Browser Bridge（`diehao` MCP，stdio），**永久本地独占、绝不挂云端 Hub** | 只需在叠号里登录并确认账号 `authenticated`、刷新账号列表 | [docs/usage-and-diehao.md](docs/usage-and-diehao.md) |
+| **一** | **自用 · 本地叠号新增/管理 AI 账号**（下行通道） | 你自己这台电脑 + 叠号桌面端 | 本地叠号 Browser Bridge（`diehao` MCP，stdio），**永久本地独占、绝不挂云端 Hub**；叠号 `v0.9.8+` 另有官方原生本地 MCP（`127.0.0.1:19732`，默认关闭、设置里开启）与本仓库桥接**两条纯底层通道**，日常**托盘常驻、别用 GUI 点前端**（详见 docs/usage-and-diehao.md §2.5 / §2.6） | 只需在叠号里登录并确认账号 `authenticated`、刷新账号列表 | [docs/usage-and-diehao.md](docs/usage-and-diehao.md) |
 | **二** | **自用 · 所有云端 Agent 接入自己主站 MCP** | 你自己的主站 `https://hub.example.com` | `https://hub.example.com/mcp/notes`；**路线 A** 静态 Bearer（优先）/ **路线 B** OAuth 2.1 DCR + 5 分钟一次性配对码 | 服务端 `client_tokens.json` 每家一条独立令牌 → 本机 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` → 重启 guard / puller | [docs/client-onboarding.md](docs/client-onboarding.md) |
 | **三** | **给别人用 · 朋友子域名托管隔离实例** | 你代管的一套独立实例 | `https://friend-a.example.com/mcp/notes`，独立子域 + 独立端口对 + 独立库 | 服务端整套隔离五件套（独立目录 / sqlite / ws / `board_id` / `client_tokens.json` / 独立 `TASK_GATEWAY_TOKEN`） | [docs/multi-tenant-friend-hosting.md](docs/multi-tenant-friend-hosting.md) |
 
@@ -47,7 +47,7 @@
 | 方案组合 | 你能获得的效果 | 适合人群 |
 | :--- | :--- | :--- |
 | **不装叠号（仅本仓库）** | ✅ 云端 AI 主动写结果到本地（30 秒自动拉回 Orca/脚本）；✅ 本地 `--reply` 写回执/定向留单给云端 AI 读；✅ 多台电脑 Tailnet 互通；⚠️ 想主动唤醒网页 AI 需切回网页/App 或用官方 API | 追求极简零依赖、以异步回传/定时盯梢或自有设备互联为主 |
-| **装叠号（推荐 v0.9.4+，本地独占）** | 在上述全部能力基础上，✅ 本地一个 Orca 窗口直接点名提问（`Dot：` / `Muse：` / `Hark：` / `Gemini：`）；✅ 一键多 AI / `全体：` 并发对比（`v0.9.4+` 加固并发锁与多平台流式恢复；注：截至 2026-12-20 上游 `v0.9.5` 尚未合并 Gemini Agent 与 Today AI 原生适配，这两家统一走本仓库远程 MCP 过渡轨）；✅ 内置可选本地桥接 [`deploy/diehao-bridge/diehao_mcp.py`](deploy/diehao-bridge/diehao_mcp.py)（单发与广播双路支持 Muse `sideChatTitle` 且支持 `diehao.env` 热配置免重启）；✅ 纯原文透传去模板前缀 | 同时重度使用多家网页版 AI，想要“主动点名 + 异步回传”完整体验 |
+| **装叠号（推荐 v0.9.4+，本地独占；`v0.9.8+` 起可用官方原生本地 MCP）** | 在上述全部能力基础上，✅ 本地一个 Orca 窗口直接点名提问（`Dot：` / `Muse：` / `Hark：` / `Gemini：`）；✅ 一键多 AI / `全体：` 并发对比（`v0.9.4+` 加固并发锁与多平台流式恢复；注：截至 2026-12-20 上游 `v0.9.5` 尚未合并 Gemini Agent 与 Today AI 原生适配，这两家统一走本仓库远程 MCP 过渡轨）；✅ 内置可选本地桥接 [`deploy/diehao-bridge/diehao_mcp.py`](deploy/diehao-bridge/diehao_mcp.py)（单发与广播双路支持 Muse `sideChatTitle` 且支持 `diehao.env` 热配置免重启）；✅ 纯原文透传去模板前缀 | 同时重度使用多家网页版 AI，想要“主动点名 + 异步回传”完整体验 |
 
 > 安全红线：即使安装叠号，也**永久本地独占、绝不挂入云端 Hub、绝不允许云端来信自动触发叠号出站**；手机端建议直接通过 Orca 远程调用电脑总枢纽，**无需自建叠号同步服务器**。若主机同时装有具备本机控权能力的云端 AI 桌面版（如 Muse 桌面版），请遵循单执行权与防间接提示词注入边界（详见 [docs/architecture.md](docs/architecture.md)）。  
 > 详细对比、叠号能力边界（原生协议号 / API·CLI 成员 vs 自定义网页站点）与两套用法步骤见：[docs/usage-and-diehao.md](docs/usage-and-diehao.md)。

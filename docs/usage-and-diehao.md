@@ -23,7 +23,7 @@
 ### 1.2 在叠号里新增 / 管理一个 AI 账号（4 步，全在本地）
 
 1. 在叠号桌面端登录该平台账号（Muse / Dot / Cue / 小豆 / Hark）；
-2. 确认登录态：调 `diehao_list_accounts`，或 `python deploy/diehao-bridge/diehao_mcp.py --status`，看到该账号 `authenticated`（不是就回叠号桌面端补登）；
+2. 确认登录态：调 `diehao_list_accounts`，或 `python deploy/diehao-bridge/diehao_mcp.py --status`，看到该账号 `authenticated`（不是就回叠号桌面端补登）；叠号 `v0.9.8+` 的原生本地 MCP 也提供同名 `diehao_list_accounts` 工具，用法见 §2.5；
 3. 刷新账号列表（再调一次 `diehao_list_accounts`）；
 4. 直接本地下行点名或群发：`Muse：...` / `Dot：...` / `全体：...`。**发往 Muse 默认传 `sideChatTitle` 走独立旁聊**（`DIEHAO_MUSE_SIDE_CHAT` 热配置，配置方法见本文 2.3 节），别刷进主聊天。
 
@@ -45,12 +45,12 @@
 - **是否依赖？完全不依赖！** 本仓库是 100% 独立的双向 MCP + REST 枢纽，不装叠号也能完整跑通「云端 AI 主动写消息 → 本地 30 秒自动拉回 → 本地 `--reply` 写回执给云端读」。
 - **是否推荐安装？看你的使用习惯**：
   - **不需要装叠号**：如果你只需要云端 AI 定时/异步把结果推回本地，或者习惯直接在浏览器/手机 App 里找各家 AI 说话，或者只用官方 API / 多台自有设备 Tailnet 互通——**只装本仓库最轻量、最省心**。
-  - **强烈推荐搭配叠号（推荐 `v0.9.4+`，最低 `v0.9.1+`，本地独占）**：如果你日常同时使用多个**网页版云端 AI**（ChatGPT / Gemini Web / Muse / Manus / 豆包 / Hark 等），希望在本地 **Orca 同一个聊天窗里随时主动点名提问、一键多 AI 并发对比**，不用来回切浏览器标签页——**叠号 + 双向 MCP 刚好互补，体验提升巨大**。其中 **`v0.9.4+`** 重点加固了原生协议通道并发锁以及小豆/Hark/Muse 的流式恢复机制，可显著改善多平台并发广播稳定性，建议直接升级。
+  - **强烈推荐搭配叠号（推荐 `v0.9.8+`——官方原生本地 MCP，已实测 `v0.9.13`；最低 `v0.9.1+`，本地独占）**：如果你日常同时使用多个**网页版云端 AI**（ChatGPT / Gemini Web / Muse / Manus / 豆包 / Hark 等），希望在本地 **Orca 同一个聊天窗里随时主动点名提问、一键多 AI 并发对比**，不用来回切浏览器标签页——**叠号 + 双向 MCP 刚好互补，体验提升巨大**。其中 **`v0.9.4+`** 重点加固了原生协议通道并发锁以及小豆/Hark/Muse 的流式恢复机制，可显著改善多平台并发广播稳定性，建议直接升级。
   - **暂未原生适配平台的平滑过渡**：截至 2026-12-20，叠号上游 `v0.9.5` 尚未合并 **Gemini Agent** 与 **Today AI** 的原生协议适配；这两家在原生适配前统一走 `cloud-local-mcp-hub` 远程 MCP 过渡轨（`/mcp` 或 `/mcp/notes` + 平台定时/事件触发读板，详见 [docs/client-onboarding.md](client-onboarding.md)），待上游合并原生支持后即可无缝切回本地秒发。
 
 ### 2.2 装叠号 vs 不装叠号：效果逐项对比
 
-| 实际使用效果 | 不装叠号（仅本仓库） | 装叠号 v0.9.4+（本仓库 + 叠号本地独占） |
+| 实际使用效果 | 不装叠号（仅本仓库） | 装叠号 v0.9.4+（本仓库 + 叠号本地独占；`v0.9.8+` 起可用官方原生本地 MCP） |
 | :--- | :--- | :--- |
 | **云端 AI 主动推结果到本地电脑** | ✅ 100% 自动（MCP / `/mcp/notes` / REST → `puller.py`） | ✅ 100% 自动（走本仓库，不经叠号） |
 | **本地写回执/留单给云端 AI 读取** | ✅ 100% 支持（`clhub puller -- --reply ... --to-author <agent>`） | ✅ 100% 支持 |
@@ -67,8 +67,8 @@
   1. 本机运行 `clhub doctor` → `clhub setup` → 启动网关与 `puller.py --daemon`；
   2. 云端 AI 接入你的 `/mcp`、`/mcp/notes` 或 `/v1/collab/posts`；
   3. 需要给某个云端 AI 留单时，用 `clhub puller -- --reply <thread> "<任务>" --to-author <agent>` 写入，或直接在网页端发问让它把结论写回你的服务，本地 Orca Bot 30 秒内自动收到。
-- **装了叠号（推荐 v0.9.4+，最低 v0.9.1+）怎么用**：
-  1. 安装可选依赖 `pip install -e ".[diehao]"`，在叠号桌面端开启「设置 → 扩展与通道 → 浏览器伴侣扩展（Browser Bridge）」并给 Orca Bot 挂上本仓库自带的本地 stdio 桥接 [`deploy/diehao-bridge/diehao_mcp.py`](../deploy/diehao-bridge/diehao_mcp.py)（自动只读读取本机叠号 SQLite 配对密钥，支持 Windows / macOS / Linux，零硬编码个人配置）；
+- **装了叠号（推荐 v0.9.8+——官方原生本地 MCP，已实测 v0.9.13；最低 v0.9.1+）怎么用**：
+  1. 安装可选依赖 `pip install -e ".[diehao]"`，在叠号桌面端开启「设置 → 扩展与通道 → 浏览器伴侣扩展（Browser Bridge）」并给 Orca Bot 挂上本仓库自带的本地 stdio 桥接 [`deploy/diehao-bridge/diehao_mcp.py`](../deploy/diehao-bridge/diehao_mcp.py)（自动只读读取本机叠号 SQLite 配对密钥，支持 Windows / macOS / Linux，零硬编码个人配置）；叠号 `v0.9.8+` 也可改用官方原生本地 MCP（§2.5），两条通道都行；日常保持托盘常驻、别用 GUI 去点（§2.6）；
   2. **DIY 热配置 Muse 默认旁聊绑定（可选，免重启 MCP 即时生效）**：复制 [`deploy/diehao-bridge/diehao.env.example`](../deploy/diehao-bridge/diehao.env.example) 为 `~/.cloud-local-hub/diehao.env`（或脚本同目录 `diehao.env`），设置 `DIEHAO_MUSE_SIDE_CHAT=你的旁聊标题`。四级解析优先级：
      1. 单次显式传参 `sideChatTitle` / `--side-chat-title`（传 `main` / `__main__` / `主聊天` 强制走主聊）；
      2. 环境变量 `DIEHAO_MUSE_SIDE_CHAT`；
@@ -89,6 +89,29 @@
   - 额外自建叠号同步服务器并在手机装叠号，不仅多一套公网服务维护成本，还违背「叠号永久本地独占、网页登录态不上云」的最小暴露原则，且多端同时登录同一网页账号更容易触发会话互踢或风控。
 - **如果某个云端 AI 安装了电脑桌面版（如 Muse 桌面版）并具备控机权限？**
   - 它依然可以共用本仓库的 `/mcp` 统一收发账本，但必须遵守**单执行权与防间接注入**边界（不与本地 Orca 并发抢桌面/浏览器、不因云端来信自动执行控机动作、高危红线由人类本人确认），详见 [docs/architecture.md](architecture.md#3-当云端-ai-安装了桌面版并具备本机控制权时的安全边界)。
+
+### 2.5 叠号底层直连的两条通道（选型对照表）
+
+叠号除本仓库自带的 Browser Bridge **stdio MCP 桥接**（[`deploy/diehao-bridge/diehao_mcp.py`](../deploy/diehao-bridge/diehao_mcp.py)）外，`v0.9.8+` 起官方还自带**原生本地 MCP 服务**（默认关闭，在叠号桌面端「设置」里手动开启后监听 `127.0.0.1:19732`，Bearer 鉴权、不暴露 Cookie），外部 Agent 可直接挂载调用原生工具。两条通道**并列、按需二选一**：
+
+| 对比维度 | 方式 A · 叠号官方原生本地 MCP（`v0.9.8+`，已实测 `v0.9.13`） | 方式 B · Browser Bridge（`127.0.0.1:17865`）+ 本地 stdio MCP 桥接（如 `deploy/diehao-bridge/diehao_mcp.py`） |
+| :--- | :--- | :--- |
+| 一句话 | **最省心、零中转脚本** | 适合需要**定制控制**的场景 |
+| 怎么开 | 叠号桌面端「设置」里**手动开启**（默认关闭），开启后监听 `127.0.0.1:19732` | 叠号「设置 → 扩展与通道 → 浏览器伴侣扩展」应用并启用（默认 `127.0.0.1:17865`），再挂本仓库的 stdio 桥接 |
+| 鉴权 | Bearer 鉴权，**不暴露 Cookie** | 本地 stdio 读取本机叠号配对密钥（不写死个人配置） |
+| 能调什么 | 原生工具：`diehao_list_accounts` / `diehao_ask_account` / `diehao_start_task` / `diehao_get_task` / `diehao_list_groups` / `diehao_send_group` / `diehao_list_notes` / `diehao_upsert_note` 等 | 本仓库自带 `diehao_chat` / `diehao_broadcast` / `diehao_list_accounts`，支持 Muse 默认旁聊热配置（`sideChatTitle` / `diehao.env`）与防空列表隐式群发 |
+| 额外依赖 | 无（`pip install -e .` 即可） | `pip install -e ".[diehao]"`（websockets） |
+| 兼容性 | 官方原生通道 | 已实测叠号覆盖升级到 `v0.9.13` 后**完全向下兼容** |
+
+两条通道都是**纯底层协议**，与云端 Hub 的 `/mcp/notes` 上行入口**互不替代**（分工见本文 §1.1 职责边界表）：叠号只管「本地主动出站拍醒」，云端回写仍走 `/mcp/notes` + `puller.py`。
+
+> **升级提醒**：覆盖升级叠号桌面端前，建议先退出托盘进程并备份本地 `accounts.db`（**不要打印库内任何明文凭据**）；覆盖安装可保留登录态，升级后重启托盘即可。
+
+### 2.6 托盘常驻 + 严禁用 GUI 去点叠号前端窗口
+
+- 叠号目前**没有独立无头 daemon 可执行文件**：底层服务内置于桌面端进程，日常只需**关掉主窗口让它缩进系统托盘**后台静默常驻即可（**托盘常驻 = 服务在跑**，不用保持窗口打开）。
+- **严禁用 Computer Use / 桌面截屏点击类技能去操作叠号前端窗口**：慢、费 token、抢焦点、容易误点；只有**首次扫码 / 新增登录账号**时才需要打开窗口。日常提问、查状态、群发一律走底层协议通道（方式 A / 方式 B，见 §2.5）。
+- 覆盖升级叠号前先退出托盘进程并备份 `accounts.db`（同上，**不打印明文**）；升级后重启托盘即可。
 
 > **关于 Orca 新增 Bot 部署、单 Bot 总枢纽 vs 一 Bot 一 Agent 选型与调度指令全集**，请直接阅读专篇指南：[docs/orca-bot-deployment.md](orca-bot-deployment.md)。
 
