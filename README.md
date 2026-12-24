@@ -147,6 +147,7 @@ clhub setup \
 - **macOS 完整部署与 LaunchAgent 保活指南（Apple Silicon / Intel）**：详见 [docs/deploy-macos.md](docs/deploy-macos.md)
 - **模式 A（自建云端 VPS + Cloudflare Tunnel）**：详见 [docs/deploy-self-hosted-vps.md](docs/deploy-self-hosted-vps.md)
 - **模式 B（本地电脑直挂服务器 + Tailnet 互联）**：详见 [docs/deploy-local-tailnet.md](docs/deploy-local-tailnet.md)
+- **多租户朋友子域名托管（一台 VPS 托多套隔离 Hub 子域 · 后端选型矩阵 · Cloudflare 1010 放行 · OAuth 5 分钟一次性配对码 · 零依赖交接模板）**：详见 [docs/multi-tenant-friend-hosting.md](docs/multi-tenant-friend-hosting.md)
 - **云端 AI 客户端接入（OAuth 2.1 / `/mcp/notes` / Today AI / 受限 Bearer REST / `/mcp/notes` 凭据排查见 2.2）**：详见 [docs/client-onboarding.md](docs/client-onboarding.md)
 - **安全架构、桌面控权边界与只写不读加密投递箱模式**：详见 [docs/architecture.md](docs/architecture.md)
 

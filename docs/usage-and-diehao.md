@@ -178,3 +178,4 @@ clhub health --base-url http://127.0.0.1:8789
 - **独立吊销单个客户端**：直接从 `client_tokens.json` 删除该客户端对应的条目并重启 `guard`，或从 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` 移除其 `principal_id`，不影响其他任何已接入 AI。
 - **本地侧勿重复挂载远端 OAuth MCP**：本机既已运行 `puller.py`（隔离 `X-Sync-Token` 单通道拉取与写回），请勿再把同一台服务器的远端 OAuth `/mcp` 挂到本机 Orca/客户端，避免 OAuth 过期或抖动时反复报失效红标。更多实战防坑（含 `local-bearer` / 空 `to_author` 放行、云端 Agent 唤醒三阶过渡、卡片回复处理）见 [docs/client-onboarding.md](client-onboarding.md)。
 - **高危操作底线**：任何涉及付款/转账、硬删、改密/碰凭据、生产写入、对外发信的请求，无论来自哪家云端 AI，一律在本地停下等待你本人明确确认后再执行。
+- **给朋友托管子域名时的 Cloudflare 1010 坑**：公网 `403 error code: 1010` 是 Cloudflare Browser Integrity Check 拦掉了 `Python-urllib/*`、Muse 等非浏览器 MCP 客户端（不是网关拒绝，VPS 日志里看不到该请求），需在 WAF Custom Rule 对 `/mcp*`、`/.well-known/*`、`/oauth/*` 做 `skip products=["bic"]`。完整多租户子域托管流程（隔离五件套、后端选型、OAuth 一次性配对码、朋友端交接模板）见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md)。

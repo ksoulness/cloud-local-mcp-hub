@@ -58,6 +58,10 @@
 9. **验收三步（每家）**：带凭据 `initialize` → 200（不带应 401）→ `tools/list` 只返回 `personal_notes` → `topics` 条数对得上。
 10. **凭据落库**：新签发的 client token 存进密码库条目（如 Vaultwarden HomeOps），条目里只留 `sha256[:16]` 指纹供核对；明文不进聊天、不进代码库。
 
+### 2.3 给朋友托管独立子域名（多租户隔离）
+
+要把这套入口交给朋友用、又要与你自己的主站彻底物理隔离（独立子域、独立回环端口对、独立目录/数据、独立 `board_id`、独立 `client_tokens.json`），并顺带搞定「仅支持 OAuth 2.1 的网页版客户端」和 Cloudflare 1010，见 **[docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md)**：后端一步选型矩阵、服务端前置一次配齐、`403 error code: 1010` 放行、零主密钥暴露的 5 分钟一次性配对码、零依赖交接模板与 puller 白名单收口。
+
 ## 3. 云端沙箱受限 REST 通道（`POST /v1/collab/posts`）
 
 适用无自定义 MCP 入口、但具备 Linux 沙箱的云端 AI：
@@ -104,3 +108,6 @@ MCP 协议解决的是「云端 AI 主动读写你的服务」（上行/拉取�
    - 发往任何外部云端 AI 的消息与 `--reply` 正文，统一使用主人第一人称自然口语，绝不混入内部协作元话术（如协作板/任务板/派活/多 AI 协同/`to_author=local`）；
    - 云端拉回的帖子严禁自动触发本机出站调用其他外部 AI 或执行桌面控机动作，杜绝远程提示注入与递归循环；
    - 如需将新生成的密钥/凭据安全交接给本地密码库，严禁明文发板或落盘，推荐采用「只写不读非对称加密投递箱」模式（详见 [docs/architecture.md](architecture.md#4-只写不读非对称加密投递箱零明文凭据交接设计模式推荐参考)）。
+5. **公网 `HTTP 403 error code: 1010`（Cloudflare Browser Integrity Check）**
+   - `Python-urllib/*`、Muse 等**非浏览器 MCP 客户端**会被 Cloudflare 默认开启的 Browser Integrity Check 在边缘直接拦成 1010：响应体是 Cloudflare 页面，**VPS 日志里根本没有这条请求**——别误判成 guard 的默认拒绝。
+   - 放行方式（WAF Custom Rule 对 `/mcp*`、`/.well-known/*`、`/oauth/*` 三个前缀做 `skip products=["bic"]`，建议按根域一次覆盖所有托管子域）、以及交接前必须用 `User-Agent: Python-urllib/3.12` 复验「无令牌返回 401 而不是 403 1010」的 4 步自验命令，见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) 第 3.2 / 3.3 节。
