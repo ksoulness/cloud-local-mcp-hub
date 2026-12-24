@@ -57,6 +57,7 @@
 - **公网验真固定用 `User-Agent: Python-urllib/3.12`**：无令牌 `POST /mcp/notes` 必须是 **`401`**，出现 `403 1010` 就是 WAF 没放行（4 步自验命令见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) 3.3 节）。
 - **严禁把 `TASK_GATEWAY_TOKEN` 当客户端 Bearer**（网关直接 `403 raw_backend_token_forbidden`）；**`oauth:fam_*` 是授权族编号，不是 token**，当 Bearer 打必然 401。
 - **改地址 / 换令牌后要新开一轮对话**：客户端只在新建会话时刷新 `tools/list`，旧会话还挂着旧工具表。
+- **入口只用固定 HTTPS**：自用主站入口必须是自有域名 + Cloudflare Tunnel（或 Caddy/Nginx 反代）、或 Tailscale Funnel / `ts.net` 固定地址；**不要用每小时续期的一次性临时隧道（如 pinggy 之类）**——地址整点就变、断线重连后 MCP 配置与 `sync.env` 都要重填。已经用过的按 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) 5.3 节迁移并彻底停掉。
 - `/mcp/notes` 凭据排查（401 归属、同名不同值只比 `sha256[:16]` 指纹、改完只重启 guard）见本文 3.2 节。
 
 ---

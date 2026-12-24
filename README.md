@@ -72,6 +72,8 @@
 | **本机拉取地址** | `https://hub.example.com` | `http://127.0.0.1:8789`（其他 Tailnet 设备用 `https://<host>.<tailnet>.ts.net`） |
 | **适用场景** | 多云端 AI 随时异步投递、本地电脑经常睡眠 | 零 VPS 成本、数据不出本地、多台自有设备经 Tailnet 组网 |
 
+> **入口铁律：正式接入一律只用「固定 HTTPS 入口」**——自有域名 + Cloudflare Tunnel（或 Caddy/Nginx 反代），或 Tailscale Funnel / `https://<host>.<tailnet>.ts.net` 固定地址。**不要用每小时续期的一次性临时隧道（如 pinggy 之类）**：地址到点就变、整点断线重连，云端 AI 的 MCP 配置与本机 `sync.env` 要跟着反复改，还会把会话上下文刷断。已经用过的，按 [docs/multi-tenant-friend-hosting.md](docs/multi-tenant-friend-hosting.md) 5.3 节彻底停掉。
+
 ### 模式 A 架构图：自建云端服务器（VPS + Cloudflare Tunnel）
 
 ```mermaid

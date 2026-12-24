@@ -20,11 +20,11 @@
 | `TASK_GATEWAY_TOKEN` | 主站主令牌 | 每个朋友实例**各自独立**的主令牌 |
 | 内网与密码库 | 你自己的机器、你自己的密码库 | **零内网、零密码库暴露**：朋友电脑**不入管理员 Tailnet、绝不连管理员电脑或 NAS 密码库**（自建 Vaultwarden 等）；交接文案严禁出现密码库 / NAS / Tailnet / 源站信息 |
 | 交付方式 | 自己在自己机器上配 | 管理员在**自己密码库**留存备查，**直接私下把明文隔离受限 Bearer + `SHA256[:16]` 指纹发给朋友**填写；若朋友含 OAuth 2.1 客户端（或为免返工），服务端**直接部署独立隔离的 `gembridge-<friend>`**（`ALLOW_SHELL=0`、`BUILTIN_MEMORY=0`、`MemoryMax=128M`），授权时现签 **5 分钟一次性配对码**发给朋友 |
-| 朋友侧要做的 | — | ① 把 MCP 入口改成固定地址 `https://friend-a.example.com/mcp/notes`；② 更新**朋友自己电脑**的 `sync.env`（`CLHUB_BASE_URL` / `CLHUB_SYNC_TOKEN` / `CLHUB_TRUSTED_PRINCIPALS`）并**重启 puller**；③ 停掉旧的 `pinggy` 等每小时续期隧道 |
+| 朋友侧要做的 | — | ① 把 MCP 入口改成固定地址 `https://friend-a.example.com/mcp/notes`；② 更新**朋友自己电脑**的 `sync.env`（`CLHUB_BASE_URL` / `CLHUB_SYNC_TOKEN` / `CLHUB_TRUSTED_PRINCIPALS`）并**重启 puller**；③ 停掉旧的 `pinggy` 等每小时续期隧道（迁移步骤见 §5.3） |
 
 **一句话红线**：朋友拿到的只有 `https://friend-a.example.com` 这一个 HTTPS 入口 + 给他那几条受限 Bearer；源站 IP / 端口 / 目录 / 隧道 UUID / `TASK_GATEWAY_TOKEN` / 你的密码库 / 你的 Tailnet，**一个字都不出现在交接文案里**。
 
-其余章节照旧：隔离五件套见 §1，后端选型见 §2，隧道 + Cloudflare 1010 放行 + 公网自验见 §3，OAuth 5 分钟配对码见 §4，朋友端交接模板与 puller 白名单收口见 §5。
+其余章节照旧：隔离五件套见 §1，后端选型见 §2，隧道 + Cloudflare 1010 放行 + 公网自验见 §3，OAuth 5 分钟配对码见 §4，朋友端交接模板与 puller 白名单收口见 §5（旧临时隧道迁移见 §5.3）。
 
 ---
 
@@ -252,13 +252,14 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
   改完重启 puller 守护；别把 sync.env 提交到任何仓库。
 
 【请顺手做】
-  停用/删掉之前用过的临时隧道（如 pinggy 之类）和旧地址，只保留上面这个固定入口；
-  换地址后客户端工具表通常要新开对话才会刷新。
+  停用/删掉之前用过的临时隧道（如 pinggy 之类）和旧地址：删掉每小时续期的自动化、结束 pinggy 进程，
+  只保留上面这个固定入口；
+  改完 sync.env 要重启 puller；换地址后客户端工具表通常要新开对话才会刷新。
 ```
 
 交接文案的硬约束：
 
-- **固定 HTTPS 入口**，不再给任何临时隧道；主动提醒朋友停掉 pinggy 等临时隧道与旧配置。
+- **固定 HTTPS 入口**，不再给任何临时隧道；主动提醒朋友按本文 §5.3 彻底停掉 pinggy 等临时隧道（删续期自动化 → 结束进程 → 改 `sync.env` 并重启 puller → 新开对话刷新 `tools/list`）与旧配置。
 - **只给明文单客户端 Bearer + `SHA256[:16]` 指纹**（指纹只用于核对；明文**只私下发给朋友本人**、不写进任何文档 / 群聊 / 仓库）。
 - **管理员在自己密码库留存备查**（条目里留 `sha256[:16]` 指纹），交接时不提任何密码库 / NAS / Tailnet 名称。
 - 头必须是 **Streamable HTTP 头**：`Authorization: Bearer <token>` 与 `Accept: application/json, text/event-stream`。
@@ -270,6 +271,17 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 - **OAuth 2.1 客户端（ChatGPT / Dot 网页版）首次发帖后**：检查朋友本机 `puller` 日志，把该次 OAuth 对应的 `principal`（形如 `oauth:fam_xxxx`）补进 `CLHUB_TRUSTED_PRINCIPALS`，然后**重启 puller 守护**——配置只在启动时读一次。
 - 漏这一步的典型现象：客户端侧 `tools/call` 明明 200、帖子也确实写进去了，但朋友本机 `puller` 就是收不到（被白名单静默过滤成 `ignored`）。
 - 白名单收口完，让朋友用 Muse 和 Dot 各跑一次 `tools/list` + `personal_notes` 读写，确认本机 `puller` 拉回成功，这套托管就算闭环（更多凭据排查见 [docs/client-onboarding.md](client-onboarding.md) 第 3.2 节）。
+
+### 5.3 从旧临时隧道（pinggy）迁移到固定入口
+
+早期临时用法常拿**每小时续期的一次性临时隧道（如 pinggy 之类）**当入口：地址到点就变、整点断线重连，客户端的 MCP 配置与朋友电脑的 `sync.env` 要跟着反复改，交接文案里还多一条随时失效的公网地址。**正式接入一律只写固定 HTTPS 入口**——自有域名 + Cloudflare Tunnel（或 Caddy/Nginx 反代），或 Tailscale Funnel / `ts.net` 固定地址。还在用旧临时隧道的，按下面 4 步彻底停掉（缺一步就会被旧地址的续期顶回去）：
+
+1. **删掉每小时续期的自动化**：`crontab -e` 里带 `pinggy` 的续期任务（Linux / macOS）、Windows 计划任务里带 `pinggy` 的项（`schtasks /query | findstr /i pinggy`）全部删掉；自己写的续期 / 看护脚本（`.sh` / `.ps1` / 自动化流程）也一并删掉——**只要续期还在跑，旧地址就会自己活回来**。
+2. **结束 pinggy 进程**：`ps aux | grep -i pinggy` 找到就 `kill`（Windows：`Get-Process | Where-Object Name -like '*pinggy*'` → `Stop-Process`）；确认旧公网地址已经打不开。
+3. **客户端与 `sync.env` 改到固定入口**：朋友的 MCP 客户端 URL 改成 `https://friend-a.example.com/mcp/notes`（OAuth 2.1 客户端同样改 URL，重新走 `/.well-known/*` 发现）；朋友电脑 `~/.cloud-local-hub/sync.env` 的 `CLHUB_BASE_URL=https://friend-a.example.com`，然后**重启 puller 守护**（配置只在启动时读一次）。
+4. **新开一轮对话刷新 `tools/list`**：客户端只在新建会话时才重新拉工具表，旧会话还挂着旧地址的旧工具表；换地址 / 换令牌后务必新开对话再调 `personal_notes`。
+
+迁移完的验收：`clhub health --base-url https://friend-a.example.com` 全绿，加上 §3.3 的 4 步公网自验全绿（无令牌 `401`、带凭据 `initialize` 为 `200`、工具表只有 `personal_notes`、两个发现端点 `200`），才算迁移干净。
 
 ---
 
