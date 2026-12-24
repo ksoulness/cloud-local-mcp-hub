@@ -298,7 +298,7 @@ curl -sS -X POST "http://127.0.0.1:${BACKEND_PORT}/_local/api/oauth/pairing-code
 - `clhub guard` 只放行白名单 MCP 方法（`initialize` / `notifications/initialized` / `notifications/cancelled` / `ping` / `tools/list` / `tools/call` / `resources/list` / `resources/templates/list` / `prompts/list` / `server/discover`）。部分客户端会顺带发 `notifications/roots/list_changed` 通知，被网关默认拒绝：`403 {"ok":false,"error":"method_not_allowed"}` —— **实测不影响 `personal_notes` 读写**，日志里看到可直接忽略；只有当某客户端因此报错中断时，才需要在 `guard.py` 的 `ALLOWED_MCP_METHODS` 里按需增量放行。
 - `/mcp/notes` 门面只暴露 `personal_notes`（`save` / `read` / `topics`），`tools/list` 返回体会被网关清洗成只剩这一个工具；看到工具表被裁剪是预期行为，不是故障。
 - 静态 Bearer 令牌明文只在签发那一刻出现，之后只留 `sha256[:16]` 指纹；核对「是不是另一套部署的同名客户端」时只比指纹。
-- **Gemini 网页版自定义应用 OAuth 2.1 DCR 授权被「弹回」**：点「同意并继续」后直接弹回并提示「必须关联账号才能使用此自定义应用」，且**服务端日志零 `/oauth/authorize` 请求**（不是网关 / 配对码的问题）。解法：删旧连接器重加、OAuth 客户端 ID / 密钥留空走自动 DCR、放行浏览器弹窗跳转——三步详见 [docs/client-onboarding.md](client-onboarding.md) 第 6 章第 6 条。
+- **Gemini 网页版自定义应用 OAuth 2.1 DCR 授权被「弹回」**：点「同意并继续」后直接弹回并提示「必须关联账号才能使用此自定义应用」，且**服务端日志零 `/oauth/authorize` 请求**（不是网关 / 配对码的问题）。解法：删旧连接器重加、OAuth 客户端 ID / 密钥留空走自动 DCR、放行浏览器弹窗跳转——三步详见 [docs/client-onboarding.md](client-onboarding.md) 第 7 章第 6 条。
 - **Windows PowerShell 5.1 管道 UTF-8 BOM**：用管道把脚本文本喂给远端 `python3 -` 时，`[System.Text.Encoding]::UTF8` 默认**带 BOM**（`U+FEFF`），Python 直接 `SyntaxError`；改用无 BOM 的 `New-Object System.Text.UTF8Encoding $false`（另见 [docs/usage-and-diehao.md](usage-and-diehao.md) 第 5 章）。
 
 ---

@@ -35,7 +35,7 @@
 
 ### 1.4 不在叠号里的云端 Agent：不绕叠号，直接走场景二
 
-**Gemini Agent**、**Gemini 网页版自定义应用**、**Today AI** 及其他仅网页端的 Agent 截至 2026-12-20 上游尚未原生适配，**不走叠号**——直接按 [docs/client-onboarding.md](client-onboarding.md) 的场景二在自用主站挂 `/mcp/notes`，再用客户端自带定时读板 + 本地 `puller.py` 闭环。
+**Gemini Agent**、**Gemini 网页版自定义应用**、**Today AI** 及其他仅网页端的 Agent 截至 2026-12-20 上游尚未原生适配，**不走叠号**——直接按 [docs/client-onboarding.md](client-onboarding.md) 的场景二在自用主站挂 `/mcp/notes`，再用客户端自带定时读板 + 本地 `puller.py` 闭环。这类**会话级临时沙箱 Agent** 的 3 种唤醒提速方案（平台周期定时读板 / Gmail 邮件条件触发器 / 网页端直唤）见 [docs/client-onboarding.md](client-onboarding.md) 第 6 章。
 
 ---
 
@@ -82,7 +82,7 @@
 ### 2.4 叠号能力边界与常见问题（实测核实）
 - **哪些账号能走叠号 Browser Bridge？**
   - ✅ **原生协议账号**（如 Muse / Hark / Cue / Dot / 小豆）与 **「API / CLI 外部成员」**（OpenAI 兼容 API 或本机 CLI）都会通过 Browser Bridge 暴露，可被本地 Orca Bot 直接调用；
-  - ⏳ **暂未原生适配的云端 Agent**（截至 2026-12-20 上游 `v0.9.5` 尚未合并 **Gemini Agent** 与 **Today AI**）：过渡期直接走本仓库远程 `/mcp` 或 `/mcp/notes` 双向互通，待上游原生适配上线后可无缝切回本地秒发；
+  - ⏳ **暂未原生适配的云端 Agent**（截至 2026-12-20 上游 `v0.9.5` 尚未合并 **Gemini Agent** 与 **Today AI**）：过渡期直接走本仓库远程 `/mcp` 或 `/mcp/notes` 双向互通，待上游原生适配上线后可无缝切回本地秒发（这类非叠号的会话级临时沙箱 Agent 如何按分钟级 / 秒级被唤醒：见 [docs/client-onboarding.md](client-onboarding.md) 第 6 章的 3 种唤醒提速方案）；
   - ❌ **「自定义 AI 站点 / 网页隔离会话」**（例如手动添加的 DeepSeek / Grok / Claude 网页隔离窗口）**不走 Browser Bridge**，只能在叠号桌面端手动交互。其中支持远程 MCP 的网页端（如 Claude 网页版）可直接挂本仓库 `/mcp` 实现云端主动上行；若需要从 Orca 下行点名调用，可改配对应的 OpenAI 兼容 API 成员。
 - **手机远程使用时，需要自建叠号同步服务器吗？**
   - **不需要**（也不建议）。如果你已经通过手机端 **Orca**（或飞书等移动入口）连接家里常开的电脑，手机直接跟电脑上的总枢纽 Bot 说话，就能远程调动整套「双向 MCP + 本地叠号桌面端 + 本地执行」。
