@@ -119,6 +119,38 @@
 - **桥接内置兜底**：收到流式文本后空闲 `DIEHAO_STREAM_IDLE_SEC`（默认 **12 秒**）仍无 `task_done`，就按已收到的文本返回并标 `finalizedBy: "stream_idle"`；MCP 路径的等待上限默认 **55 秒**（`DIEHAO_MCP_WAIT_CAP_SEC` 可调，CLI `--timeout` 不钳、仍可到 600）。
 - **若完全无文本**：查叠号窗口有没有挂起任务，点它的「停止任务」后即可恢复；排障时也可 `python deploy/diehao-bridge/diehao_mcp.py --status` 看账号在线。
 
+### 2.8 第三类本地出站通道：Orca 社区插件直连云端 Bot SDK（以 Grok Bot 为例）
+
+除了「叠号 Browser Bridge（本地协议号）」与「本仓库远程 MCP（云端写回）」这两类，还有**第三类**：**Orca 社区插件把某个云端 Bot 产品的私有协议封装成 MCP 工具**（实测：`WoYun520/orca-mira-plugins` 的 `grok-bot` 插件 → 内嵌 MIT 的 `grok-bot-sdk` 直连云端 Grok Bot）。它**不经叠号、也不经本仓库 board / puller**——纯本地出站、同步问答。
+
+**装法（Orca ≥ 1.4.291、Node ≥ 20）**
+
+```bash
+orca plugin catalog add WoYun520/orca-mira-plugins            # 第三方目录，需 --approve <指纹>
+orca plugin install woyun520.grok-bot-direct --approve <指纹> # 安装前先列权限清单
+```
+
+装好后在 Orca 右侧「Grok Bot (Unofficial)」面板点「浏览器授权连接 SDK」走一次 OAuth（凭证存 Orca 的加密密钥库，不落明文）。
+
+**它给 Bot 的 6 个工具**：`list_grok_bots` / `ask_grok_bot`（同步问、等回复）/ `draft_grok_bot` / `get_grok_bot_history` / `list_grok_bot_files` / `list_grok_bot_skills`。
+
+**和另两类通道的差别**
+
+| 维度 | 叠号（本地协议号） | 本仓库 MCP（场景二） | 社区插件直连 SDK |
+| :--- | :--- | :--- | :--- |
+| 谁发起 | 本机 | 双方（对方可写板） | 本机 |
+| 时延 | 秒级 | 异步，看对方定时 | 秒 – 2 分钟 |
+| 云沙箱 | 无 | 有（对方自带） | 有（可看云端 bot 的沙盒文件 / 技能） |
+| 历史 / 留痕 | 本地会话 | board 帖 | 对方云端历史（**按 session 分**） |
+
+**实测踩坑（都踩过）**
+
+1. **新建云端 Bot 的 harness 不能乱选**：不传则默认 `box`，发消息会被拒（`SEND_REFUSED`）；要与同类 bot 一致（实测 `temporal` 可用）。
+2. **面板「登录」点了一半（`LOGIN_TIMED_OUT`）之后**，SDK 发送会连续 `SEND_UNCONFIRMED`；插件随即静默回退到另一个需要另装桌面端（GBA）的通道 → 面板只显示「发送失败」。等一会儿或重登即可恢复；真实错误（httpStatus）被插件吞了。
+3. **云端会话按端分开**：手机 App 的对话与 SDK 的会话不互通——手机上聊的，SDK 这边看不到。
+4. **插件 MCP 工具对 Bot 是否可见**取决于该 Bot 的 `host MCP servers` 开关；没开时可以让 Bot 直接 `import` 插件 `src/mcp-server.mjs` 的 `createMcpHandler()` 在本地调（同机，走同一桥句柄 `~/.config/orca-grok-bot-sdk/sdk-bridge.json`）。
+5. 这类通道**只解决「实时问答」**：它自己不会定时读板。要让它像场景二那样主动回写，仍需按场景二给它开 MCP 凭据。
+
 > **关于 Orca 新增 Bot 部署、单 Bot 总枢纽 vs 一 Bot 一 Agent 选型与调度指令全集**，请直接阅读专篇指南：[docs/orca-bot-deployment.md](orca-bot-deployment.md)。
 
 ---

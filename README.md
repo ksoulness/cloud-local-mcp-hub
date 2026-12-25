@@ -22,6 +22,7 @@
 1. **叠号 ≠ 云端 Hub。** 在叠号里新增 Muse / Dot / Cue / 小豆 / Hark 等平台账号，只是本地多了一个「出站点名」通道：登录并确认 `authenticated`（刷新账号列表）就能本地下行点名 / 群发（**Muse 默认走独立旁聊**，不刷主聊天），**不需要改服务端 `client_tokens.json`，也不需要动 puller 白名单**。
 2. **只有「要云端主动写回本地」才接主站 MCP。** 哪个 AI 需要从云端往你电脑回写（双向协作），才按**场景二**在自用主站 `https://hub.example.com/mcp/notes` 给它单开一条凭据。**不在叠号里的云端 Agent**（Gemini Agent、Gemini 网页版自定义应用、Today AI、其他仅网页端 Agent）不走叠号，直接走场景二。
 3. **给朋友用是另一套东西，不是「给朋友开个号」。** 朋友用 `https://friend-a.example.com/mcp/notes`，与你的主站**物理五件套全隔离**；朋友电脑**不入你的 Tailnet、不连你的密码库 / NAS**，你只私下把明文受限 Bearer + `SHA256[:16]` 指纹发给他（**场景三**）。
+4. **还有第三类本地通道：Orca 社区插件直连云端 Bot SDK**（如 Grok Bot 的 `grok-bot` 插件）——不经叠号，也不经本仓库的 board / puller，纯本地同步问答；装法、工具表与实测踩坑见 [docs/usage-and-diehao.md §2.8](docs/usage-and-diehao.md)。
 
 ---
 
