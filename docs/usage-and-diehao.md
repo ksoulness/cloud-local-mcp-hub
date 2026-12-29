@@ -45,12 +45,12 @@
 - **是否依赖？完全不依赖！** 本仓库是 100% 独立的双向 MCP + REST 枢纽，不装叠号也能完整跑通「云端 AI 主动写消息 → 本地 30 秒自动拉回 → 本地 `--reply` 写回执给云端读」。
 - **是否推荐安装？看你的使用习惯**：
   - **不需要装叠号**：如果你只需要云端 AI 定时/异步把结果推回本地，或者习惯直接在浏览器/手机 App 里找各家 AI 说话，或者只用官方 API / 多台自有设备 Tailnet 互通——**只装本仓库最轻量、最省心**。
-  - **强烈推荐搭配叠号（推荐 `v0.9.8+`——官方原生本地 MCP，已实测 `v0.9.13`；最低 `v0.9.1+`，本地独占）**：如果你日常同时使用多个**网页版云端 AI**（ChatGPT / Gemini Web / Muse / Manus / 豆包 / Hark 等），希望在本地 **Orca 同一个聊天窗里随时主动点名提问、一键多 AI 并发对比**，不用来回切浏览器标签页——**叠号 + 双向 MCP 刚好互补，体验提升巨大**。其中 **`v0.9.4+`** 重点加固了原生协议通道并发锁以及小豆/Hark/Muse 的流式恢复机制，可显著改善多平台并发广播稳定性，建议直接升级。
+  - **强烈推荐搭配叠号（推荐 `v0.9.8+`——官方原生本地 MCP，已实测 `v0.9.13`；最低 `v0.9.1+`，本地独占）**：如果你日常同时使用多个**网页版云端 AI**（ChatGPT / Gemini Web / Muse / Manus / 豆包 / Hark 等），希望在本地 **Orca 同一个聊天窗里随时主动点名提问、一键多 AI 并发对比**，不用来回切浏览器标签页——**叠号 + 双向 MCP 刚好互补，体验提升巨大**。建议直接覆盖升级到 **`v0.9.8+`** 或最新（`v0.9.4+` 起的并发锁与流式恢复加固已并入，已实测 `v0.9.13` 覆盖升级向下兼容）。
   - **暂未原生适配平台的平滑过渡**：截至 2026-12-20，叠号上游 `v0.9.5` 尚未合并 **Gemini Agent** 与 **Today AI** 的原生协议适配；这两家在原生适配前统一走 `cloud-local-mcp-hub` 远程 MCP 过渡轨（`/mcp` 或 `/mcp/notes` + 平台定时/事件触发读板，详见 [docs/client-onboarding.md](client-onboarding.md)），待上游合并原生支持后即可无缝切回本地秒发。
 
 ### 2.2 装叠号 vs 不装叠号：效果逐项对比
 
-| 实际使用效果 | 不装叠号（仅本仓库） | 装叠号 v0.9.4+（本仓库 + 叠号本地独占；`v0.9.8+` 起可用官方原生本地 MCP） |
+| 实际使用效果 | 不装叠号（仅本仓库） | 装叠号 v0.9.8+（本仓库 + 叠号本地独占；官方原生本地 MCP，已实测覆盖升级到 `v0.9.13`） |
 | :--- | :--- | :--- |
 | **云端 AI 主动推结果到本地电脑** | ✅ 100% 自动（MCP / `/mcp/notes` / REST → `puller.py`） | ✅ 100% 自动（走本仓库，不经叠号） |
 | **本地写回执/留单给云端 AI 读取** | ✅ 100% 支持（`clhub puller -- --reply ... --to-author <agent>`） | ✅ 100% 支持 |
@@ -148,10 +148,34 @@ orca plugin install woyun520.grok-bot-direct --approve <指纹> # 安装前先�
 1. **新建云端 Bot 的 harness 不能乱选**：不传则默认 `box`，发消息会被拒（`SEND_REFUSED`）；要与同类 bot 一致（实测 `temporal` 可用）。
 2. **面板「登录」点了一半（`LOGIN_TIMED_OUT`）之后**，SDK 发送会连续 `SEND_UNCONFIRMED`；插件随即静默回退到另一个需要另装桌面端（GBA）的通道 → 面板只显示「发送失败」。等一会儿或重登即可恢复；真实错误（httpStatus）被插件吞了。
 3. **云端会话按端分开**：手机 App 的对话与 SDK 的会话不互通——手机上聊的，SDK 这边看不到。
-4. **插件 MCP 工具对 Bot 是否可见**取决于该 Bot 的 `host MCP servers` 开关；没开时可以让 Bot 直接 `import` 插件 `src/mcp-server.mjs` 的 `createMcpHandler()` 在本地调（同机，走同一桥句柄 `~/.config/orca-grok-bot-sdk/sdk-bridge.json`）。
-5. 这类通道**只解决「实时问答」**：它自己不会定时读板。要让它像场景二那样主动回写，仍需按场景二给它开 MCP 凭据。
+4. **插件 MCP 工具对 Bot 是否可见**取决于该 Bot 的 `host MCP servers` 开关；没开时可以让 Bot 直接 `import` 插件 `src/mcp-server.mjs` 的 `createMcpHandler()` 在本地调（同机，走同一桥句柄 `~/.config/orca-grok-bot-sdk/sdk-bridge.json`），详见下方「宿主未开启插件 MCP 挂载时怎么直连」。
+5. 这类通道**只解决「实时问答」**：它自己不会定时读板。**外部 Bot 如无云端定时读板能力，只能本机主动调、不接入协作板**——要让它像场景二那样主动回写，仍需按场景二给它开 MCP 凭据。
+
+**宿主未开启插件 MCP 挂载（`hostMcpServers=false`）时怎么直连**
+
+当宿主（如某个 Orca Bot）没开 `host MCP servers` 挂载开关、`tools/list` 里看不到这 6 个工具时，可以用 Node 直接 `import` 该插件的入口模块，拿它的 `createMcpHandler()` 在本地调用（同机进程、走同一桥句柄；通用示例，不写死本机路径 / UUID）：
+
+```js
+// 以插件目录 <plugin-dir>/src/mcp-server.mjs 为例；路径按你本机插件安装位置替换
+import { createMcpHandler } from '<plugin-dir>/src/mcp-server.mjs';
+
+const handler = createMcpHandler();                 // 导出名 / 调用签名以插件源码为准
+const res = await handler.invoke('list_grok_bots', {});
+console.log(res);
+```
+
+> 桥句柄默认 `~/.config/orca-grok-bot-sdk/sdk-bridge.json`（与插件面板共用同一份，凭据由宿主加密密钥库托管，不落明文）。
 
 > **关于 Orca 新增 Bot 部署、单 Bot 总枢纽 vs 一 Bot 一 Agent 选型与调度指令全集**，请直接阅读专篇指南：[docs/orca-bot-deployment.md](orca-bot-deployment.md)。
+
+### 2.9 叠号本地账号库的只读额度查询（不锁库、不泄露凭据）
+
+想知道叠号里各账号当前的额度（`quotaText` / `quotaDetail`），可以**只读**读取叠号桌面端的本地账号库（SQLite）：把 `accounts.db` 连同 `-wal` / `-shm` 一起复制到临时目录再打开读取，读完即删临时目录——**绝不直接打开运行中叠号正在用的库**，避免抢锁 / 写坏。仓库附带现成脚本 [`deploy/diehao-bridge/diehao_quota.py`](../deploy/diehao-bridge/diehao_quota.py)，只读输出每个账号的 `quotaText` 与 `quotaDetail`（`plan` / `extra` 用量），不打印任何明文凭据。
+
+- 库路径默认按叠号桌面端的用户数据目录推断（Windows 为 `%APPDATA%/com.ldjx.accountmanager/accounts.db`），可用 `--db` 或环境变量 `DIEHAO_ACCOUNTS_DB` 覆盖；
+- **不暴露 custom 账号**：自定义站点账号本就无额度字段，脚本按空额度自然跳过，不做臆测；
+- **无百分比 / 无额度字段的账号需主动问询对应的 AI 本人**，不要用缓存值硬凑；
+- 数据读的是本机缓存快照，刷新以叠号窗口为准。
 
 ---
 
@@ -273,7 +297,7 @@ clhub health --base-url http://127.0.0.1:8789
   ```
 - **独立吊销单个客户端**：直接从 `client_tokens.json` 删除该客户端对应的条目并重启 `guard`，或从 `sync.env` 的 `CLHUB_TRUSTED_PRINCIPALS` 移除其 `principal_id`，不影响其他任何已接入 AI。
 - **本地侧勿重复挂载远端 OAuth MCP**：本机既已运行 `puller.py`（隔离 `X-Sync-Token` 单通道拉取与写回），请勿再把同一台服务器的远端 OAuth `/mcp` 挂到本机 Orca/客户端，避免 OAuth 过期或抖动时反复报失效红标。更多实战防坑（含 `local-bearer` / 空 `to_author` 放行、云端 Agent 唤醒三阶过渡、卡片回复处理）见 [docs/client-onboarding.md](client-onboarding.md)。
-- **高危操作底线**：任何涉及付款/转账、硬删、改密/碰凭据、生产写入、对外发信的请求，无论来自哪家云端 AI，一律在本地停下等待你本人明确确认后再执行。
+- **四道高危红线（收口口径）**：任何涉及**付款/转账、删机/硬删、改密/碰凭据、对外正式发信**的请求，无论来自哪家云端 AI，一律在本地停下等待你本人明确确认后再执行（其余常规运维 / 订阅 / 配置同步可按白名单放行）。
 - **给朋友托管子域名时的 Cloudflare 1010 坑**：公网 `403 error code: 1010` 是 Cloudflare Browser Integrity Check 拦掉了 `Python-urllib/*`、Muse 等非浏览器 MCP 客户端（不是网关拒绝，VPS 日志里看不到该请求），需在 WAF Custom Rule 对 `/mcp*`、`/.well-known/*`、`/oauth/*` 做 `skip products=["bic"]`。完整多租户子域托管流程（隔离五件套、后端选型、OAuth 一次性配对码、朋友端交接模板）见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md)。
 - **裸跑（Windows 计划任务 / cron）发不出 Orca 投递**：这类进程没有 Orca 终端句柄，`orca orchestration send` 会报 `no_active_sender_terminal`（连失败告警都发不出去）。此时在 `sync.env` 里设 `CLHUB_ORCA_FROM=<你的 hub bot 名>`（如 `CLHUB_ORCA_FROM=bot:hub`）即可附带 `--from`；**在活的 Orca 会话 / 终端里跑时不要设**（Orca 自己推断 sender，显式 `--from` 会被拒）。
 - **切到新托管子域 / 新 `board_id` 时的 puller 迁移收尾**：先备份并删除旧的 `puller_state.db` 再 `--init-baseline`，否则旧库的大游标会让新库前 N 条帖子被整段跳过；端到端验通后停用本机不再需要的本地 guard / gateway 计划任务或服务（详见 [docs/multi-tenant-friend-hosting.md](multi-tenant-friend-hosting.md) §5.4）。
